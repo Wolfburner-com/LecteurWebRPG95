@@ -165,6 +165,7 @@ async function loadMap(idx, x, y) {
   x = Math.min(Math.max(0, x), m.w - 1); y = Math.min(Math.max(0, y), m.h - 1);
   for (const a of G.party) { a.x = a.tx = x; a.y = a.ty = y; a.dir = -1; a.sub = 0; }
   G.trail = [];
+  cameraReset();
   G.actors = [];
   for (let i = 0; i < m.events.length; i++) {
     const id = m.events[i]; if (!id) continue;
@@ -428,7 +429,8 @@ function tick() {                      // un top du moteur (0x420175 et suivante
     const ox = h.x, oy = h.y, wasIdle = h.sub === 0;
     const t = step(h);
     if (t) touch(t);
-    if (wasIdle && h.sub === 1 && h.dir >= 0 && h.dir <= 3) followParty(ox, oy);
+    if (wasIdle && h.sub === 1 && h.dir >= 0 && h.dir <= 3) { cameraStep('début'); followParty(ox, oy); }
+    if (h.x !== ox || h.y !== oy) cameraStep('fin');
     for (let i = 1; i < G.party.length; i++) step(G.party[i]);
   }
   for (const a of G.actors) updateEvent(a);
@@ -451,13 +453,46 @@ function pixelPos(a) {
   if (a.dir >= 0 && a.dir <= 3) { px += DX[a.dir] * SUB_PX * a.sub; py += DY[a.dir] * SUB_PX * a.sub; }
   return [px, py];
 }
+// Caméra : origine en cases (0x46A2A4, 0x46A2B0) + défilement pendant le pas du héros (0x422128)
+function cameraReset() {               // 0x41F274 : à l'arrivée sur une carte
+  const m = G.map, h = G.hero;
+  let ox = h.x - HERO_COL, oy = h.y - HERO_ROW;
+  if (G.wrap) { ox = wrapX(ox); oy = wrapY(oy); }
+  else {
+    if (ox < 0) ox = 0; else if (ox > m.w - 20) ox = m.w - 20;
+    if (oy < 0) oy = 0; else if (oy > m.h - 15) oy = m.h - 15;
+  }
+  G.cam = { ox, oy, scrollDir: -1, can: [1, 1, 1, 1] };
+  scrollFlags();
+}
+function scrollFlags() {               // 0x4224DB : directions où l'écran peut défiler au prochain pas
+  const m = G.map, h = G.hero, c = G.cam;
+  const sx = ((h.x - c.ox) % m.w + m.w) % m.w, sy = ((h.y - c.oy) % m.h + m.h) % m.h;
+  c.can = [sy <= 7, sx >= 9, sy >= 7, sx <= 9];      // haut, droite, bas, gauche
+  if (!G.wrap) {
+    if (c.ox === 0) c.can[3] = false;
+    if (c.ox === m.w - 20) c.can[1] = false;
+    if (c.oy === 0) c.can[0] = false;
+    if (c.oy === m.h - 15) c.can[2] = false;
+  }
+}
+function cameraStep(phase) {           // appelé au début et à la fin de chaque pas du héros
+  const c = G.cam, h = G.hero;
+  if (phase === 'début') c.scrollDir = c.can[h.dir] ? h.dir : -1;
+  else {
+    if (c.scrollDir !== -1) {
+      c.ox += DX[c.scrollDir]; c.oy += DY[c.scrollDir];
+      if (G.wrap) { c.ox = wrapX(c.ox); c.oy = wrapY(c.oy); }
+    }
+    c.scrollDir = -1;
+    scrollFlags();
+  }
+}
 function camera() {
-  const m = G.map, [hx, hy] = pixelPos(G.hero), MW = m.w * 32, MH = m.h * 32;
-  let cx = hx - HERO_COL * 32, cy = hy - HERO_ROW * 32;
-  if (G.wrap) return [((cx % MW) + MW) % MW, ((cy % MH) + MH) % MH];
-  // 0x41F2A1 : bornée à la carte ; carte plus petite que l'écran : centrée ❓
-  cx = MW <= SCREEN_W ? (MW - SCREEN_W) / 2 : Math.min(Math.max(cx, 0), MW - SCREEN_W);
-  cy = MH <= SCREEN_H ? (MH - SCREEN_H) / 2 : Math.min(Math.max(cy, 0), MH - SCREEN_H);
+  const m = G.map, c = G.cam, h = G.hero, MW = m.w * 32, MH = m.h * 32;
+  let cx = c.ox * 32, cy = c.oy * 32;
+  if (c.scrollDir !== -1 && h.dir === c.scrollDir) { cx += DX[c.scrollDir] * SUB_PX * h.sub; cy += DY[c.scrollDir] * SUB_PX * h.sub; }
+  if (G.wrap) { cx = ((cx % MW) + MW) % MW; cy = ((cy % MH) + MH) % MH; }
   return [cx, cy];
 }
 function drawTile(t, dx, dy, keyed) {
@@ -545,6 +580,7 @@ cv.addEventListener('click', e => {
   if (G.wrap) { x = wrapX(x); y = wrapY(y); }
   if (x < 0 || y < 0 || x >= G.map.w || y >= G.map.h) return;
   for (const a of G.party) { a.x = a.tx = x; a.y = a.ty = y; a.dir = -1; a.sub = 0; }
+  cameraReset();
 });
 $('mapSel').addEventListener('change', e => { loadMap(+e.target.value, G.hero.x, G.hero.y).then(() => cv.focus()); });
 $('dir').addEventListener('change', e => { if (e.target.files.length) openFolder(e.target.files); });

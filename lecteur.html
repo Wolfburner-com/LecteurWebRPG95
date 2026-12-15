@@ -400,12 +400,15 @@ function animTick(a) {
 // ---------- Boucle ----------
 const KEYS = { ArrowUp: 0, Numpad8: 0, ArrowLeft: 3, Numpad4: 3, ArrowDown: 2, Numpad2: 2, ArrowRight: 1, Numpad6: 1 };
 function readInput() {                 // 0x41FFEB : ordre haut, gauche, bas, droite
+  // L'exe regarde seulement si la touche est enfoncée à cet instant (GetAsyncKeyState & 0x8000) :
+  // une flèche relâchée pendant un pas n'en déclenche pas d'autre.
   const h = G.hero;
-  if (h.move !== 5 || h.dir !== -1) return;
+  if (h.move !== 5 || h.dir !== -1) { G.tapped.clear(); return; }
   const down = k => G.keys.has(k) || G.tapped.has(k);
   for (const d of [0, 3, 2, 1]) {
     for (const [k, v] of Object.entries(KEYS)) if (v === d && down(k)) { G.tapped.clear(); tryDir(h, d); return; }
   }
+  G.tapped.clear();
 }
 function followParty(oldX, oldY) {     // compagnons ❓ : chacun reprend la case du précédent
   G.trail.unshift([oldX, oldY]);
@@ -568,7 +571,8 @@ window.addEventListener('keydown', e => {
   if (e.code in KEYS || e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') e.preventDefault();
   if (e.target.tagName === 'SELECT') return;
   G.keys.add(e.code);
-  if (e.code in KEYS) G.tapped.add(e.code);   // un appui très bref compte quand même
+  // appui si bref qu'il commence et finit entre deux lectures du clavier : on le garde jusqu'à la prochaine
+  if (e.code in KEYS && !e.repeat) G.tapped.add(e.code);
   if (!e.repeat && (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter')) action();
 });
 window.addEventListener('keyup', e => { if (G) G.keys.delete(e.code); });

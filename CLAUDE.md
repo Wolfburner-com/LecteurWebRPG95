@@ -12,14 +12,17 @@ Langue du projet, des commentaires et de l'interface : **français**.
 - Les ressources graphiques et sonores d'ASCII ne doivent jamais être publiées : le lecteur lit les fichiers de l'utilisateur en local.
 
 ## Contenu du dépôt
-- `visualiseur.html` : étape 1 terminée. Un seul fichier, sans dépendance. On ouvre le dossier du jeu avec `<input webkitdirectory>` et il affiche les cartes, les événements et les attributs.
+- `rpg95.js` : lecture des fichiers (.RPG, eve*.dat, images), commune au visualiseur et au lecteur. Chargé par `<script src>`, pas de module ES (pour que ça marche en `file://`).
+- `visualiseur.html` : étape 1 terminée. On ouvre le dossier du jeu avec `<input webkitdirectory>` et il affiche les cartes, les événements et les attributs.
+- `lecteur.html` : le moteur de jeu (étape 2 en cours). Chaque fonction cite la fonction de l'exe qu'elle reproduit.
 - `FORMAT.md` : **tout ce qui est décrypté du format**, avec les adresses dans l'exe. À tenir à jour à chaque découverte, en indiquant ce qui est vérifié et ce qui est une hypothèse.
 - `tools/rpgparse.py` : lecteur Python de référence (.RPG + eve*.dat). Pratique pour explorer les données.
 - `tools/desasm.py` : désassembleur (Capstone + pefile, à lancer avec `py -3.13 -P`), qui remplace objdump, absent de cette machine.
+- `tools/serveur_test.py` : petit serveur local (projet sur `/app/`, jeu sur `/jeu/`) pour tester le lecteur dans le navigateur intégré. Dans la page, on crée les `File` à partir de `/jeu/liste.json` puis on appelle `openFolder(files)`. Configuration `test-wolf` dans `.claude/launch.json` (non versionné).
 - `tools/blast.py`, `tools/is3x.py` : décompression des archives InstallShield 3 (installeur).
 
 ## Méthode
-1. Ne jamais deviner un format ou un comportement quand l'exe peut répondre : retrouver la fonction concernée et la lire (`objdump -d -M intel`, ou Ghidra).
+1. Ne jamais deviner un format ou un comportement quand l'exe peut répondre : retrouver la fonction concernée et la lire (`tools/desasm.py`, ou Ghidra). Pour chercher, désassembler toute la section CODE dans un fichier avec les noms des imports, puis y faire des grep.
 2. Vérifier sur les vraies données de Wolf (par exemple, le parseur doit finir exactement à la fin du fichier).
 3. L'utilisateur compare avec le jeu original et envoie des captures : ses retours priment.
 4. Rester sans dépendance externe ni étape de build tant que c'est possible (un fichier HTML/JS qu'on ouvre dans Chrome ou Edge).
@@ -27,12 +30,16 @@ Langue du projet, des commentaires et de l'interface : **français**.
 
 ## Feuille de route
 - [x] Étape 1 : visualiseur de cartes (tuiles, images des événements, transparence)
-- [ ] Étape 2 : héros et déplacements (point de départ, fenêtre de 640×480, collisions via ATR), comportement des événements (piétinement, déplacements, choix de la page selon les conditions), interpréteur de scripts (messages, interrupteurs, conditions, téléportations, objets et or)
+- [ ] Étape 2 : moteur sur la carte
+  - [x] héros au point de départ, fenêtre de 640×480, pas de 4 × 8 px, collisions via ATR, cartes qui bouclent
+  - [x] événements : choix de la page selon les conditions, plans, animation, déplacements automatiques, trajets, contact
+  - [ ] interpréteur de scripts (messages, interrupteurs, conditions, téléportations, objets et or)
+  - [ ] touche d'action et compagnons : à retrouver dans l'exe (pour l'instant, hypothèses marquées ❓)
 - [ ] Étape 3 : menus, inventaire, sauvegarde
 - [ ] Étape 4 : combats (formules exactes reprises de l'exe)
 - [ ] Étape 5 : musique MIDI (synthé intégré) et bruitages WAV
 
 ## Points connus
 - Les noms de fichiers sont insensibles à la casse (`mchip0.bmp` / `MCHIP0`), et certains chemins sont absolus (`C:\RPG95\Wolf\x.mid`) : ne garder que le nom.
-- Le visualiseur dessine la page choisie par l'utilisateur ; le vrai choix de page dépendra des interrupteurs (étape 2).
-- Les animations (2 images par direction) attendent le décodage des octets 0x8B à 0x9F de l'en-tête d'événement.
+- Le visualiseur dessine la page choisie par l'utilisateur ; le lecteur, la page choisie par les conditions.
+- La durée d'un « top » dépend de la précision de `GetTickCount` (31 ms sur Windows récent, 55 ms sur Windows 95) : le lecteur laisse choisir. À confirmer en chronométrant le jeu original.

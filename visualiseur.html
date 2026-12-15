@@ -59,10 +59,11 @@
   <footer><span id="status">Aucun jeu chargé</span><span id="hover"></span></footer>
 </div>
 
+<script src="rpg95.js"></script>
 <script>
 "use strict";
-// ---------- Lecture des fichiers ----------
-const dec = new TextDecoder('windows-1252');
+// ---------- Lecture des fichiers (rpg95.js) ----------
+const { parseRPG, parseEvent, loadImage, keyTransparent } = RPG95;
 const files = new Map();            // nom en minuscules -> File
 let game = null;                    // résultat de parseRPG
 let sheets = {};                    // nom de chip (minuscules) -> {img, atr}
@@ -70,95 +71,6 @@ let chara = null;                   // canvas de chara.bmp avec transparence
 const events = new Map();           // id -> données d'événement (ou null)
 let cur = null;                     // carte affichée
 let zoom = 1, camX = 0, camY = 0;   // caméra en pixels "carte" (32 px par case)
-
-function readerOf(buf) {
-  const dv = new DataView(buf), u8 = new Uint8Array(buf);
-  let p = 0;
-  return {
-    get pos() { return p; }, set pos(v) { p = v; }, get eof() { return p >= u8.length; }, size: u8.length,
-    bytes(n) { const b = u8.subarray(p, p + n); p += n; return b; },
-    u16() { const v = dv.getUint16(p, true); p += 2; return v; },
-    u32() { const v = dv.getUint32(p, true); p += 4; return v; },
-    line() { let e = u8.indexOf(10, p); if (e < 0) e = u8.length; const s = dec.decode(u8.subarray(p, e)); p = e + 1; return s; },
-  };
-}
-const cstr = b => { const z = b.indexOf(0); return dec.decode(z < 0 ? b : b.subarray(0, z)); };
-
-// Format reconstitué d'après le chargeur de game.exe (fonction 0x41BC94)
-function parseRPG(buf) {
-  const r = readerOf(buf);
-  const title = cstr(r.bytes(30));
-  const version = cstr(r.bytes(5));
-  const nMusic = parseFloat(version) >= 0.96 ? 12 : 11;
-  const music = [];
-  for (let i = 0; i < nMusic; i++) { const a = r.u32(), b = r.u32(); music.push({ a, b, file: r.line() }); }
-  r.bytes(12); r.bytes(21); r.u32(); r.u32();        // réglages système
-  r.bytes(0x1d28);                                   // 8 personnages × 933 octets
-  r.bytes(200); r.u32();
-  const start = [r.u32(), r.u32(), r.u32()];
-  const maps = [];
-  while (r.pos + 4 <= r.size) {
-    const idx = r.u32();
-    const h = r.bytes(0x51);
-    const hv = new DataView(h.buffer, h.byteOffset, h.byteLength);
-    const m = { idx, name: cstr(h.subarray(0, 0x15)).trim() || ('Carte ' + idx), type: hv.getUint32(0x19, true) };
-    maps.push(m);
-    if (m.type === 2) continue;                      // zone (pas de données de tuiles)
-    m.w = hv.getUint16(0x25, true); m.h = hv.getUint16(0x27, true);
-    m.chips = [r.line(), r.line(), r.line(), r.line()];
-    const n = m.w * m.h;
-    m.tiles = new Uint16Array(n);
-    for (let i = 0; i < n;) {                        // couche 1 : 10 bits tuile + 6 bits répétition
-      const v = r.u16(), t = v & 0x3ff; let c = (v >> 10) + 1;
-      while (c-- && i < n) m.tiles[i++] = t;
-    }
-    m.events = new Uint16Array(n);
-    for (let i = 0; i < n;) {                        // couche 2 : n° d'événement, bit 15 = cases vides à sauter
-      const v = r.u16();
-      if (v & 0x8000) i += (v & 0x7fff) + 1; else m.events[i++] = v;
-    }
-  }
-  return { title, version, music, start, maps };
-}
-
-// eveNNNNN.dat : en-tête de 0x88 octets, 4 pages
-function parseEvent(buf) {
-  const u8 = new Uint8Array(buf), dv = new DataView(buf);
-  if (u8.length < 0x88 || dv.getUint32(0, true) !== 0x88) return null;
-  const pages = [];
-  for (let p = 0; p < 4; p++) pages.push({
-    type: u8[12 + p],              // 0 = action, 1 = contact, 2 = automatique (hypothèse)
-    f93: u8[40 + p], f97: u8[44 + p], f9b: u8[48 + p],
-    graphic: dv.getUint16(92 + 2 * p, true),   // < 0x100 : perso (bits 0-5) + direction (bits 6-7) ; sinon tuile + 0x100
-    cond: dv.getUint32(16 + 4 * p, true),
-  });
-  // textes lisibles du script (aperçu)
-  const texts = [];
-  let s = '';
-  for (let i = 0x88; i < u8.length; i++) {
-    const c = u8[i];
-    if (c >= 32 && c !== 127 || c === 10) s += String.fromCharCode(c); else { if (s.length >= 4) texts.push(s); s = ''; }
-  }
-  if (s.length >= 4) texts.push(s);
-  return { pages, texts: texts.map(t => dec.decode(Uint8Array.from(t, ch => ch.charCodeAt(0)))) };
-}
-
-async function loadImage(file) {
-  const bmp = await createImageBitmap(file);
-  const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
-  c.getContext('2d').drawImage(bmp, 0, 0);
-  return c;
-}
-let keyRGB = [8, 33, 82];          // couleur transparente (bleu nuit), lue dans chara.bmp
-function keyTransparent(src, fromCorner) {
-  const c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
-  const ctx = c.getContext('2d'); ctx.drawImage(src, 0, 0);
-  const d = ctx.getImageData(0, 0, c.width, c.height), a = d.data;
-  if (fromCorner) keyRGB = [a[0], a[1], a[2]];
-  const [r, g, b] = keyRGB;
-  for (let i = 0; i < a.length; i += 4) if (a[i] === r && a[i + 1] === g && a[i + 2] === b) a[i + 3] = 0;
-  ctx.putImageData(d, 0, 0); return c;
-}
 const fileByName = n => files.get(n.toLowerCase().replace(/^.*[\\/]/, ''));   // ignore les chemins absolus
 
 async function openFolder(list) {

@@ -24,3 +24,6 @@ __pycache__/
 *.png
 .DS_Store
 Thumbs.db
+
+# Configuration locale de Claude Code
+.claude/

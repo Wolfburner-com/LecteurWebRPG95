@@ -31,9 +31,9 @@ def parse_rpg(d: bytes) -> dict:
         a, b = struct.unpack('<II', rd(8))
         music.append((a, b, line()))
     rd(12); rd(21); rd(4); rd(4)          # réglages système (à décoder)
-    rd(0x1d28)                            # 8 personnages x 933 octets (à décoder)
-    rd(200); rd(4)
-    start = struct.unpack('<III', rd(12))  # départ (à confirmer : carte, x, y ?)
+    rd(0x1d28)                            # 8 personnages x 933 octets (+0 image, +4 dans l'équipe, +8 nom)
+    rd(200); rd(4)                        # inventaire de départ (100 x u16), or de départ
+    start = struct.unpack('<III', rd(12))  # départ : carte, x, y (0x46A290)
     maps = {}
     while p + 4 <= len(d):
         idx = struct.unpack('<I', rd(4))[0]

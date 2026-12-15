@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>RPG Maker 95 – Lecteur</title>
+<style>
+  :root { --bg:#14161c; --panel:#1d2029; --line:#2c303c; --txt:#e6e6e6; --dim:#9aa0ad; --acc:#e0b04a; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--txt); font:14px/1.4 system-ui,Segoe UI,sans-serif; }
+  #app { display:grid; grid-template-columns:1fr 300px; grid-template-rows:auto 1fr; height:100%; }
+  header { grid-column:1/3; display:flex; gap:12px; align-items:center; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:15px; margin:0 8px 0 0; color:var(--acc); letter-spacing:.5px; }
+  button,label.btn,select { background:#2a2e3a; color:var(--txt); border:1px solid #3a3f4d; border-radius:6px; padding:5px 10px; cursor:pointer; font:inherit; }
+  button:hover,label.btn:hover { border-color:var(--acc); }
+  label.chk { display:flex; align-items:center; gap:4px; color:var(--dim); cursor:pointer; }
+  #view { position:relative; overflow:hidden; background:#000; display:flex; align-items:center; justify-content:center; }
+  #cv { image-rendering:pixelated; background:#000; outline:none; }
+  #drop { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; color:var(--dim); padding:40px; background:#0b0c10; }
+  #drop b { color:var(--txt); }
+  #side { border-left:1px solid var(--line); background:var(--panel); overflow:auto; padding:10px 12px; font-size:13px; }
+  #side h2 { font-size:12px; text-transform:uppercase; letter-spacing:1px; color:var(--dim); margin:12px 0 6px; }
+  #side h2:first-child { margin-top:0; }
+  #info div { display:flex; justify-content:space-between; gap:8px; border-top:1px solid var(--line); padding:2px 0; }
+  #info span:first-child { color:var(--dim); }
+  #log { font-size:12px; }
+  #log .e { border-top:1px solid var(--line); padding:4px 0; }
+  #log .e b { color:var(--acc); }
+  #log pre { white-space:pre-wrap; color:var(--dim); margin:3px 0 0; font:inherit; }
+  .aide { color:var(--dim); font-size:12px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>RPG Maker 95 · Lecteur</h1>
+    <label class="btn">📂 Ouvrir le dossier du jeu
+      <input id="dir" type="file" webkitdirectory multiple hidden>
+    </label>
+    <label class="chk">Top d'horloge
+      <select id="tick" title="Le moteur avance d'un « top » quand plus de 20 ms se sont écoulées (GetTickCount). Selon la précision de l'horloge de Windows, cela fait 31 ms (Windows récents) ou 55 ms (Windows 95).">
+        <option value="31.25" selected>31 ms (Windows récent)</option>
+        <option value="21">21 ms (horloge précise)</option>
+        <option value="55">55 ms (Windows 95)</option>
+      </select>
+    </label>
+    <label class="chk">Carte <select id="mapSel" disabled></select></label>
+    <label class="chk" title="Un clic sur la carte y place le héros"><input type="checkbox" id="clickTp"> Clic = téléporter</label>
+  </header>
+  <main id="view">
+    <canvas id="cv" width="640" height="480" tabindex="0"></canvas>
+    <div id="drop"><div><b>Ouvre le dossier d'un jeu RPG Maker 95</b><br>(celui qui contient le fichier .RPG, les mchip*.bmp, chara.bmp et les eve*.dat)<br><br>Rien n'est envoyé sur Internet : tout est lu dans ton navigateur.</div></div>
+  </main>
+  <aside id="side">
+    <h2>État</h2>
+    <div id="info"></div>
+    <h2>Commandes</h2>
+    <div class="aide">Flèches ou pavé numérique (8 4 2 6) : marcher.<br>Entrée ou Espace : parler / examiner.</div>
+    <h2>Événements déclenchés</h2>
+    <div class="aide">L'interpréteur de scripts n'existe pas encore : on note ici l'événement déclenché et les textes lisibles de son script.</div>
+    <div id="log"></div>
+  </aside>
+</div>
+
+<script src="rpg95.js"></script>
+<script>
+"use strict";
+// ============================================================================
+// Moteur : déplacements, collisions, animation, choix des pages.
+// Chaque fonction renvoie à la fonction de game.exe qu'elle reproduit (voir FORMAT.md).
+// Les noms des champs d'un acteur suivent l'objet de 0x6E octets de l'exe.
+// ============================================================================
+const N_SUB = 4;                     // sous-pas par case (0x461D68)
+const SUB_PX = 32 / N_SUB;           // pixels par sous-pas (0x461D6C)
+const PASS_MASK = [0xc8f, 0x481, 0x004, 0x030, 0x060, 0x3dff, 0x3fff, 0];   // 0x461D70 : ATR praticables par classe
+const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];   // 0 haut, 1 droite, 2 bas, 3 gauche
+const SCREEN_W = 640, SCREEN_H = 480;
+const HERO_COL = 9, HERO_ROW = 6;    // place du héros à l'écran (0x41F274)
+
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+let G = null;                        // partie en cours
+
+function newActor() {               // constructeur 0x41C72C
+  return {
+    eventId: 0,          // +0x18 : n° d'événement (0 = héros ou compagnon)
+    x: 0, y: 0,          // +0x04, +0x08 : case
+    tx: 0, ty: 0,        // +0x0C, +0x10 : case visée
+    faceNext: 2,         // +0x1A : direction à afficher au prochain dessin (-1 = aucune)
+    face: 2,             // +0x1E : direction
+    move: 5,             // +0x22 : 5 = dirigé par le joueur
+    dir: -1,             // +0x26 : 0-3 pas, 4-7 se tourner, 0x11 attendre, -1 rien
+    graphic: 0,          // +0x2A : < 0x100 perso de chara.bmp, sinon tuile + 0x100
+    sub: 0,              // +0x32 : sous-pas en cours (1..4)
+    animCnt: 0,          // +0x36
+    animStep: 0,         // +0x3A : 0-3, image = bit 0
+    layer: 1,            // +0x3E : 0 dessous, 1 niveau du héros, 2 dessus
+    speed: 2,            // +0x42 : tops par sous-pas
+    tick: 0,             // +0x46
+    cls: 0,              // +0x4A : classe de passage
+    anim: 0x12,          // +0x4E
+    vis: 0x19,           // +0x52 : 0x1B = invisible et traversable
+    cooldown: 1,         // +0x56
+    route: null, routePos: 0, routeMode: 0x1c, routeStep: 1,   // +0x6A, +0x5E, +0x62, +0x66
+    page: 0,             // +0x76
+    drawDir: 2, drawFrame: 0,
+  };
+}
+
+// ---------- Chargement ----------
+async function openFolder(list) {
+  const folder = RPG95.gameFolder(list);
+  const rpgFile = folder.rpg();
+  if (!rpgFile) { alert("Aucun fichier .RPG trouvé dans ce dossier."); return; }
+  let rpg;
+  try { rpg = RPG95.parseRPG(await rpgFile.arrayBuffer()); }
+  catch (e) { alert('Erreur de lecture du .RPG : ' + e.message); console.error(e); return; }
+  const cf = folder.get('chara.bmp');
+  const chara = cf ? RPG95.keyTransparent(await RPG95.loadImage(cf), true) : null;
+  // Équipe de départ (0x4217FA) : personnages marqués « présents », dans l'ordre
+  const party = [], partyIdx = [];
+  let partyMask = 0;
+  rpg.characters.forEach((c, i) => { if (c.inParty) { partyIdx.push(i); partyMask |= 1 << i; } });
+  for (const i of partyIdx) { const a = newActor(); a.graphic = rpg.characters[i].graphic; a.charIndex = i; party.push(a); }
+  if (!party.length) { const a = newActor(); party.push(a); }
+  G = {
+    rpg, folder, chara, sheets: {}, eventData: new Map(),
+    party, hero: party[0], partyMask,
+    inventory: rpg.inventory.slice(), gold: rpg.gold, switches: new Set(),
+    map: null, actors: [], trail: [],
+    acc: 0, last: performance.now(), keys: new Set(), tapped: new Set(),
+  };
+  const sel = $('mapSel'); sel.innerHTML = '';
+  for (const m of rpg.maps) if (m.type !== 2) sel.add(new Option(`${m.idx}. ${m.name}`, m.idx));
+  sel.disabled = false;
+  $('drop').style.display = 'none';
+  $('log').innerHTML = '';
+  await loadMap(rpg.start.map, rpg.start.x, rpg.start.y);
+  cv.focus();
+}
+
+async function ensureSheets(m) {
+  for (const name of m.chips) {
+    const k = name.toLowerCase();
+    if (G.sheets[k] !== undefined) continue;
+    const f = G.folder.get(name + '.bmp'), a = G.folder.get(name + '.atr');
+    const img = f ? await RPG95.loadImage(f) : null;
+    G.sheets[k] = { img, imgKey: img ? RPG95.keyTransparent(img) : null, atr: a ? new Uint8Array(await a.arrayBuffer()) : null };
+  }
+}
+async function eventData(id) {
+  if (!G.eventData.has(id)) {
+    const f = G.folder.get('eve' + String(id).padStart(5, '0') + '.dat');
+    G.eventData.set(id, f ? RPG95.parseEvent(await f.arrayBuffer()) : null);
+  }
+  return G.eventData.get(id);
+}
+
+// Entrée sur une carte (0x41F1xx) : dimensions, caméra, événements
+async function loadMap(idx, x, y) {
+  const m = G.rpg.maps.find(mm => mm.idx === idx && mm.type !== 2);
+  if (!m) { alert('Carte ' + idx + ' introuvable.'); return; }
+  await ensureSheets(m);
+  G.map = m; G.wrap = m.type === 1;
+  $('mapSel').value = idx;
+  x = Math.min(Math.max(0, x), m.w - 1); y = Math.min(Math.max(0, y), m.h - 1);
+  for (const a of G.party) { a.x = a.tx = x; a.y = a.ty = y; a.dir = -1; a.sub = 0; }
+  G.trail = [];
+  G.actors = [];
+  for (let i = 0; i < m.events.length; i++) {
+    const id = m.events[i]; if (!id) continue;
+    const data = await eventData(id); if (!data) continue;
+    const a = newActor();
+    a.eventId = id; a.data = data;
+    a.x = a.tx = i % m.w; a.y = a.ty = Math.floor(i / m.w);
+    choosePage(a, true);
+    G.actors.push(a);
+  }
+  for (const a of G.actors) if (a.data.pages[a.page].trigger === 2) logEvent(a, 'automatique');
+}
+
+// ---------- Pages (0x41E083) ----------
+function itemCount(id) { return G.inventory[id] || 0; }   // l'exe ajoute les objets équipés (5 emplacements par personnage) ⬜
+function pageOk(pg) {
+  const c = pg.cond;
+  if (!(c & 7) && !((c & 8) && pg.condParty)) return false;   // page sans condition : jamais choisie (sauf la 1re)
+  if ((c & 1) && !itemCount(pg.condItem)) return false;
+  if ((c & 2) && G.gold < pg.condGold) return false;
+  if ((c & 4) && !G.switches.has(pg.condSwitch)) return false;
+  if ((c & 8) && (pg.condParty & G.partyMask) !== pg.condParty) return false;
+  return true;
+}
+function choosePage(a, force) {
+  let p = 3;
+  while (p > 0 && !pageOk(a.data.pages[p])) p--;
+  if (p === a.page && !force) return false;
+  a.page = p;
+  const pg = a.data.pages[p], g = pg.graphic;
+  if (g < 0x100) { a.graphic = g & 63; a.face = a.faceNext = g >> 6; } else a.graphic = g;
+  a.cooldown = 1;
+  // 0x41E206 : champs de la page
+  a.layer = pg.layer; a.move = pg.move; a.anim = pg.anim; a.vis = pg.visibility; a.speed = pg.speed; a.cls = pg.cls;
+  a.routeMode = 0x1c; a.routePos = 0; a.routeStep = 1; a.route = null;
+  if (pg.route.length) { a.route = pg.route; a.routeMode = 0; }
+  return true;
+}
+
+// ---------- Carte ----------
+function wrapX(x) { return ((x % G.map.w) + G.map.w) % G.map.w; }
+function wrapY(y) { return ((y % G.map.h) + G.map.h) % G.map.h; }
+function atrAt(tile) {
+  const sh = G.sheets[G.map.chips[tile >> 8].toLowerCase()];
+  return sh && sh.atr ? sh.atr[tile & 255] : 0;
+}
+function allActors() { return G.actors.concat(G.party); }
+// Ce qui occupe une case sur un plan (grilles 0x46CA60 + plan × 0x5D8, remplies au dessin)
+function actorAt(x, y, layer, except) {
+  for (const a of allActors()) {
+    if (a === except || a.layer !== layer) continue;
+    if (a.eventId && a.vis === 0x1b) continue;          // pas dessiné, donc absent de la grille
+    if ((a.x === x && a.y === y) || (a.dir >= 0 && a.dir <= 3 && a.sub > 0 && a.tx === x && a.ty === y)) return a;
+  }
+  return null;
+}
+
+// Choix d'une direction et test de passage (0x41D55C)
+function tryDir(a, d) {
+  if (a.eventId && a.vis === 0x1b) return;
+  a.dir = d;
+  if (d === -1) return;
+  if (d > 3) { if (d <= 7) a.face = d & 3; return; }
+  const m = G.map;
+  let tx = a.x + DX[d], ty = a.y + DY[d];
+  if (G.wrap) { tx = wrapX(tx); ty = wrapY(ty); }
+  else { if (tx < 0 || tx >= m.w) tx = a.x; if (ty < 0 || ty >= m.h) ty = a.y; }
+  a.tx = tx; a.ty = ty;
+  if (tx === a.x && ty === a.y) { a.dir = -1; return; }
+  if (!a.eventId && a !== G.hero) return;              // compagnons : pas de test
+  const under = actorAt(tx, ty, 0, null);
+  let tile = m.tiles[ty * m.w + tx];
+  if (under && under.graphic >= 0x100) tile = under.graphic - 0x100;
+  let blocked = !((PASS_MASK[a.cls] >> atrAt(tile)) & 1);
+  if (under && (under.cls === 3 || under.cls === 4)) blocked = !(a.cls === 0 || a.cls === 5 || a.cls === 6);
+  if (a.vis === 0x1b) blocked = false;
+  if (blocked) {
+    if (a.cls === 1 || a.cls === 2 || a.anim === 0x16 || a.anim === 0x18) a.dir = -1;
+    else { a.face = d; a.dir = d + 4; }                  // se tourne sans avancer
+    a.tx = a.x; a.ty = a.y;
+  }
+  if (a.vis === 0x1b || blocked) return;
+  const o = actorAt(tx, ty, 1, a);
+  if (o && o.graphic < 0x100 && (a.cls === 1 || a.cls === 2)) { a.dir = -1; a.tx = a.x; a.ty = a.y; }
+}
+
+// Un sous-pas (0x41D865). Renvoie l'événement touché, s'il y en a un.
+function step(a) {
+  if (a.eventId && a.vis === 0x1b) return null;
+  if (a.dir === -1) return null;
+  if (a.dir >= 0 && a.dir <= 0x11) a.sub++;
+  if (a.dir >= 4 && a.dir <= 7) { a.faceNext = a.dir & 3; a.sub = 0; a.dir = -1; return null; }
+  if (a.dir === 0x11) { if (a.sub >= N_SUB) a.dir = -1; return null; }
+  if (a.dir > 3) return null;
+  const o = actorAt(a.tx, a.ty, a.layer, a);
+  if (!a.eventId) {
+    if (a === G.hero && a.sub === 1 && o && o.eventId && a.vis !== 0x1b && a.cls !== 5 && a.cls !== 6) {
+      a.sub = 0;
+      if (a.cls === 1 || a.cls === 2) a.dir = -1; else { a.face = a.dir; a.dir += 4; }
+      a.tx = a.x; a.ty = a.y;
+      return o;
+    }
+  } else if (a.sub === N_SUB / 2 && o && o.eventId !== a.eventId) {
+    if (a.routeMode === 0x1c) {                          // demi-tour
+      a.dir = (a.dir + 2) & 3;
+      [a.x, a.tx] = [a.tx, a.x]; [a.y, a.ty] = [a.ty, a.y];
+      a.sub = N_SUB - a.sub;
+    } else a.sub--;                                      // attend que la case se libère
+    if (o === G.hero) return a;
+  }
+  if (a.sub === N_SUB) { a.x = a.tx; a.y = a.ty; a.dir = -1; }
+  return null;
+}
+
+// Déplacement automatique d'un événement (0x41D239). Renvoie vrai quand un trajet se termine.
+function eventAI(a) {
+  const h = G.hero;
+  if (a.routeMode === 0x1c) {
+    const r4 = () => Math.floor(Math.random() * 4);
+    let horiz, vert;
+    if (a.move === 1) { horiz = a.x - h.x > 0 ? 3 : 1; vert = a.y - h.y > 0 ? 0 : 2; }        // s'approche
+    else if (a.move === 2) { horiz = a.x - h.x < 0 ? 3 : 1; vert = a.y - h.y < 0 ? 0 : 2; }   // s'éloigne
+    if (a.move === 1 || a.move === 2) {
+      const r = Math.floor(Math.random() * 3);
+      tryDir(a, r === 0 ? horiz : r === 1 ? vert : r4());
+    } else if (a.move === 3) tryDir(a, r4());
+    return false;
+  }
+  // trajet programmé (chaîne de la page)
+  let looped = false;
+  const end = () => { a.routeMode = 0x1c; a.routePos = 0; a.routeStep = 1; a.route = null; return true; };
+  for (let guard = 0; guard < 1000; guard++) {
+    if (a.routePos < 0 && a.routeMode === 0x1f) { a.routePos = 0; a.routeStep = 1; }
+    else if (a.routePos < 0 || a.routePos >= a.route.length) return end();
+    const c = a.route[a.routePos];
+    if (c <= 0x11) {
+      let d = c;
+      if (c >= 8 && c <= 15) {                           // relatif au héros (8-9, 12-13) ou à soi (10-11, 14-15)
+        const k = c - 8, base = (k >> 1) & 1 ? a.face : h.face;
+        d = (base + (k & 1) * 2) & 3;
+        if (k >= 4) d += 4;
+      }
+      if (c === 0x10) d = a.face;                        // en avant
+      else if (a.routeStep === -1) d = ((d + 2) & 3) + (d > 3 ? 4 : 0);   // trajet joué à l'envers
+      tryDir(a, d);
+      a.routePos += a.routeStep;
+      return false;
+    }
+    if (c <= 0x18) { a.anim = c; a.routePos += a.routeStep; continue; }
+    if (c <= 0x1b) { a.vis = c; a.routePos += a.routeStep; continue; }
+    if (c === 0x1c) return end();
+    if (c === 0x1d) { if (looped) return end(); a.routeMode = c; a.routePos = 0; looped = true; continue; }
+    if (c === 0x1e || c === 0x1f) { if (looped) return end(); a.routeMode = c; a.routeStep = -1; a.routePos--; looped = true; continue; }
+    return end();                                        // code inconnu
+  }
+  return end();
+}
+
+// Mise à jour d'un événement à chaque top (0x420914)
+function updateEvent(a) {
+  if (a.cooldown > 0) a.cooldown--;
+  const h = G.hero;
+  if (h.speed === a.speed && h.tick === 0) a.tick = a.speed;
+  a.tick++;
+  if (a.tick < a.speed) return;
+  a.tick = 0;
+  if (a.dir === -1) eventAI(a);
+  const t = step(a);
+  if (t) touch(t);
+}
+
+// Contact avec un événement (0x42166D) : seulement les pages « contact »
+function touch(ev) {
+  const h = G.hero;
+  if (h.cls === 5 || h.cls === 6 || h.move === 7 || h.sub > 0 || ev === h) return;
+  if (ev.data.pages[ev.page].trigger !== 1 || ev.cooldown !== 0) return;
+  faceEachOther(ev);
+  logEvent(ev, 'contact');
+}
+function faceEachOther(ev) {
+  const h = G.hero;
+  let ex = ev.x, ey = ev.y;
+  if (ev.sub >= N_SUB / 2) { ex = ev.tx; ey = ev.ty; }
+  if (ex === h.x && ey === h.y) return;
+  const d = ex < h.x ? 3 : ex > h.x ? 1 : ey < h.y ? 0 : 2;
+  if (h.cls !== 1 && h.cls !== 2) h.faceNext = h.face = d;
+  if (ev.cls !== 1 && ev.cls !== 2) ev.faceNext = (d + 2) & 3;
+}
+// Touche d'action ❓ (pas encore retrouvée dans l'exe) : l'événement devant le héros, ou sous lui
+function action() {
+  const h = G.hero;
+  if (h.dir !== -1) return;
+  let fx = h.x + DX[h.face], fy = h.y + DY[h.face];
+  if (G.wrap) { fx = wrapX(fx); fy = wrapY(fy); }
+  const cands = [actorAt(fx, fy, 1, h), actorAt(h.x, h.y, 0, h), actorAt(h.x, h.y, 2, h)];
+  for (const ev of cands) {
+    if (!ev || !ev.eventId || ev.data.pages[ev.page].trigger !== 0) continue;
+    faceEachOther(ev);
+    logEvent(ev, 'action');
+    return;
+  }
+}
+
+// Animation et direction affichée, à chaque top (début de 0x41C973)
+function animTick(a) {
+  if (a.eventId && a.vis === 0x1b) return;
+  a.animCnt += (a.anim === 0x13 || a.anim === 0x14) ? 9 : 2;
+  if (a.animCnt > a.speed * 10 + 5) {
+    a.animCnt = 0;
+    a.animStep = a.anim === 0x15 ? Math.floor(Math.random() * 4) : (a.animStep + 1) & 3;
+  }
+  if (a.sub >= N_SUB) a.sub = 0;
+  let dir = a.face, frame = a.animStep & 1;
+  if (a.graphic < 0x100) {
+    const moving = () => (a.dir === 0x11 || a.dir === -1) ? a.face : a.dir & 3;
+    if (a.faceNext !== -1 && a.anim !== 0x16 && a.anim !== 0x18) dir = a.faceNext;
+    else if (a.dir >= 4 && a.dir <= 7) dir = a.dir & 3;
+    else switch (a.anim) {
+      case 0x12: dir = moving(); break;
+      case 0x13: case 0x15: dir = a.animStep; break;
+      case 0x14: dir = (4 - a.animStep) & 3; break;
+      case 0x16: dir = a.face; break;
+      case 0x17: dir = moving(); frame = 0; break;
+      case 0x18: dir = a.face; frame = 0; break;
+    }
+    a.faceNext = -1;
+  }
+  a.drawDir = dir; a.drawFrame = frame;
+  if (a.sub === N_SUB - 1) a.face = dir;
+}
+
+// ---------- Boucle ----------
+const KEYS = { ArrowUp: 0, Numpad8: 0, ArrowLeft: 3, Numpad4: 3, ArrowDown: 2, Numpad2: 2, ArrowRight: 1, Numpad6: 1 };
+function readInput() {                 // 0x41FFEB : ordre haut, gauche, bas, droite
+  const h = G.hero;
+  if (h.move !== 5 || h.dir !== -1) return;
+  const down = k => G.keys.has(k) || G.tapped.has(k);
+  for (const d of [0, 3, 2, 1]) {
+    for (const [k, v] of Object.entries(KEYS)) if (v === d && down(k)) { G.tapped.clear(); tryDir(h, d); return; }
+  }
+}
+function followParty(oldX, oldY) {     // compagnons ❓ : chacun reprend la case du précédent
+  G.trail.unshift([oldX, oldY]);
+  G.trail.length = Math.max(0, G.party.length - 1);
+  for (let i = 1; i < G.party.length; i++) {
+    const f = G.party[i], [px, py] = G.trail[i - 1] || [f.x, f.y];
+    if (f.dir !== -1 || (px === f.x && py === f.y)) continue;
+    for (let d = 0; d < 4; d++) {
+      let nx = f.x + DX[d], ny = f.y + DY[d];
+      if (G.wrap) { nx = wrapX(nx); ny = wrapY(ny); }
+      if (nx === px && ny === py) { tryDir(f, d); f.speed = G.hero.speed; break; }
+    }
+  }
+}
+function tick() {                      // un top du moteur (0x420175 et suivantes)
+  const h = G.hero;
+  readInput();
+  h.tick++;
+  if (h.tick >= h.speed) {
+    h.tick = 0;
+    const ox = h.x, oy = h.y, wasIdle = h.sub === 0;
+    const t = step(h);
+    if (t) touch(t);
+    if (wasIdle && h.sub === 1 && h.dir >= 0 && h.dir <= 3) followParty(ox, oy);
+    for (let i = 1; i < G.party.length; i++) step(G.party[i]);
+  }
+  for (const a of G.actors) updateEvent(a);
+  for (const a of allActors()) animTick(a);
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (!G || !G.map) return;
+  const T = +$('tick').value;
+  G.acc += Math.min(now - G.last, 250); G.last = now;
+  readInput();
+  while (G.acc >= T) { G.acc -= T; tick(); }
+  render();
+  showInfo();
+}
+
+// ---------- Dessin ----------
+function pixelPos(a) {
+  let px = a.x * 32, py = a.y * 32;
+  if (a.dir >= 0 && a.dir <= 3) { px += DX[a.dir] * SUB_PX * a.sub; py += DY[a.dir] * SUB_PX * a.sub; }
+  return [px, py];
+}
+function camera() {
+  const m = G.map, [hx, hy] = pixelPos(G.hero), MW = m.w * 32, MH = m.h * 32;
+  let cx = hx - HERO_COL * 32, cy = hy - HERO_ROW * 32;
+  if (G.wrap) return [((cx % MW) + MW) % MW, ((cy % MH) + MH) % MH];
+  // 0x41F2A1 : bornée à la carte ; carte plus petite que l'écran : centrée ❓
+  cx = MW <= SCREEN_W ? (MW - SCREEN_W) / 2 : Math.min(Math.max(cx, 0), MW - SCREEN_W);
+  cy = MH <= SCREEN_H ? (MH - SCREEN_H) / 2 : Math.min(Math.max(cy, 0), MH - SCREEN_H);
+  return [cx, cy];
+}
+function drawTile(t, dx, dy, keyed) {
+  const sh = G.sheets[G.map.chips[(t >> 8) & 3].toLowerCase()];
+  if (!sh || !sh.img) { ctx.fillStyle = '#400'; ctx.fillRect(dx, dy, 32, 32); return; }
+  const k = t & 255;
+  ctx.drawImage(keyed ? sh.imgKey : sh.img, (k & 7) * 32, (k >> 3) * 32, 32, 32, dx, dy, 32, 32);
+}
+function render() {
+  const m = G.map, [cx, cy] = camera();
+  ctx.imageSmoothingEnabled = false;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+  const x0 = Math.floor(cx / 32), y0 = Math.floor(cy / 32), ox = cx - x0 * 32, oy = cy - y0 * 32;
+  for (let j = 0; j <= 15; j++) for (let i = 0; i <= 20; i++) {
+    let x = x0 + i, y = y0 + j;
+    if (G.wrap) { x = wrapX(x); y = wrapY(y); } else if (x < 0 || y < 0 || x >= m.w || y >= m.h) continue;
+    drawTile(m.tiles[y * m.w + x], i * 32 - ox, j * 32 - oy);
+  }
+  // 0x42E642 : par plan, puis par ligne ; les événements avant l'équipe, le chef dessiné en dernier
+  const MW = m.w * 32, MH = m.h * 32;
+  const items = [];
+  const add = (a, order) => {
+    if (a.eventId && a.vis === 0x1b) return;
+    let [px, py] = pixelPos(a);
+    let sx = px - cx, sy = py - cy;
+    if (G.wrap) { sx = ((sx % MW) + MW) % MW; sy = ((sy % MH) + MH) % MH; if (sx > SCREEN_W) sx -= MW; if (sy > SCREEN_H) sy -= MH; }
+    const row = (a.sub >= 2 && a.dir >= 0 && a.dir <= 3) ? a.ty : a.y;
+    let srow = row * 32 - cy; if (G.wrap) { srow = ((srow % MH) + MH) % MH; if (srow > SCREEN_H) srow -= MH; }
+    items.push({ a, sx, sy, key: a.layer * 1e7 + (srow + 64) * 100 + order });
+  };
+  G.actors.forEach(a => add(a, 0));
+  G.party.forEach((a, i) => add(a, 50 - i));
+  items.sort((p, q) => p.key - q.key);
+  for (const { a, sx, sy } of items) {
+    if (sx <= -32 || sy <= -32 || sx >= SCREEN_W || sy >= SCREEN_H) continue;
+    if (a.graphic >= 0x100) drawTile((a.graphic - 0x100) & 0x3ff, sx, sy, true);
+    else if (G.chara) {
+      const g = a.graphic & 63;
+      ctx.drawImage(G.chara, (g & 15) * 64 + a.drawFrame * 32, (g >> 4) * 128 + a.drawDir * 32, 32, 32, sx, sy, 32, 32);
+    }
+  }
+}
+function fitCanvas() {
+  const v = $('view'), z = Math.max(1, Math.floor(Math.min(v.clientWidth / SCREEN_W, v.clientHeight / SCREEN_H) * 2) / 2);
+  cv.style.width = SCREEN_W * z + 'px'; cv.style.height = SCREEN_H * z + 'px';
+}
+
+// ---------- Panneau ----------
+let infoCache = '';
+function showInfo() {
+  const h = G.hero, m = G.map, t = m.tiles[h.y * m.w + h.x];
+  const rows = [
+    ['Carte', `${m.idx}. ${m.name}`], ['Taille', `${m.w}×${m.h}` + (G.wrap ? ' (boucle)' : '')],
+    ['Héros', `(${h.x}, ${h.y}) ${'↑→↓←'[h.face]}`], ['Tuile', `${m.chips[t >> 8]} #${t & 255} · ATR ${atrAt(t)}`],
+    ['Équipe', G.party.map(a => a.charIndex !== undefined ? G.rpg.characters[a.charIndex].name : '?').join(', ')],
+    ['Or', G.gold], ['Événements', G.actors.length],
+  ];
+  const html = rows.map(([k, v]) => `<div><span>${k}</span><span>${escapeHtml(String(v))}</span></div>`).join('');
+  if (html !== infoCache) { $('info').innerHTML = html; infoCache = html; }
+}
+const escapeHtml = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function logEvent(ev, how) {
+  const d = document.createElement('div'); d.className = 'e';
+  d.innerHTML = `<b>Événement ${ev.eventId}</b> (${ev.x}, ${ev.y}) · page ${ev.page + 1} · ${how}` +
+    (ev.data.texts.length ? `<pre>${escapeHtml(ev.data.texts.join('\n'))}</pre>` : '');
+  $('log').prepend(d);
+  while ($('log').children.length > 30) $('log').lastChild.remove();
+}
+
+// ---------- Commandes ----------
+window.addEventListener('keydown', e => {
+  if (!G) return;
+  if (e.code in KEYS || e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') e.preventDefault();
+  if (e.target.tagName === 'SELECT') return;
+  G.keys.add(e.code);
+  if (e.code in KEYS) G.tapped.add(e.code);   // un appui très bref compte quand même
+  if (!e.repeat && (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter')) action();
+});
+window.addEventListener('keyup', e => { if (G) G.keys.delete(e.code); });
+window.addEventListener('blur', () => { if (G) { G.keys.clear(); G.tapped.clear(); } });
+cv.addEventListener('click', e => {
+  if (!G || !G.map || !$('clickTp').checked) return;
+  const r = cv.getBoundingClientRect(), [cx, cy] = camera();
+  let x = Math.floor((cx + (e.clientX - r.left) * SCREEN_W / r.width) / 32), y = Math.floor((cy + (e.clientY - r.top) * SCREEN_H / r.height) / 32);
+  if (G.wrap) { x = wrapX(x); y = wrapY(y); }
+  if (x < 0 || y < 0 || x >= G.map.w || y >= G.map.h) return;
+  for (const a of G.party) { a.x = a.tx = x; a.y = a.ty = y; a.dir = -1; a.sub = 0; }
+});
+$('mapSel').addEventListener('change', e => { loadMap(+e.target.value, G.hero.x, G.hero.y).then(() => cv.focus()); });
+$('dir').addEventListener('change', e => { if (e.target.files.length) openFolder(e.target.files); });
+$('view').addEventListener('dragover', e => e.preventDefault());
+$('view').addEventListener('drop', async e => { e.preventDefault(); const f = await RPG95.filesFromDrop(e); if (f.length) openFolder(f); });
+window.addEventListener('resize', fitCanvas);
+fitCanvas();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

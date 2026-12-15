@@ -1,0 +1,26 @@
+# Ressources de jeu et exécutables : jamais dans le dépôt
+*.exe
+*.dll
+*.bmp
+*.BMP
+*.dat
+*.DAT
+*.rpg
+*.RPG
+*.atr
+*.ATR
+*.mid
+*.MID
+*.wav
+*.WAV
+*.sav
+*.lzh
+
+# Python
+__pycache__/
+*.pyc
+
+# Divers
+*.png
+.DS_Store
+Thumbs.db

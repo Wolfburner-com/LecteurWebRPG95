@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>RPG Maker 95 – Visualiseur de cartes</title>
+<style>
+  :root { --bg:#14161c; --panel:#1d2029; --line:#2c303c; --txt:#e6e6e6; --dim:#9aa0ad; --acc:#e0b04a; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--txt); font:14px/1.4 system-ui,Segoe UI,sans-serif; }
+  #app { display:grid; grid-template-columns:270px 1fr; grid-template-rows:auto 1fr auto; height:100%; }
+  header { grid-column:1/3; display:flex; gap:12px; align-items:center; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:15px; margin:0 8px 0 0; color:var(--acc); letter-spacing:.5px; }
+  button,label.btn { background:#2a2e3a; color:var(--txt); border:1px solid #3a3f4d; border-radius:6px; padding:5px 10px; cursor:pointer; font:inherit; }
+  button:hover,label.btn:hover { border-color:var(--acc); }
+  label.chk { display:flex; align-items:center; gap:4px; color:var(--dim); cursor:pointer; }
+  #side { overflow:auto; border-right:1px solid var(--line); background:var(--panel); }
+  #side .item { padding:5px 12px; cursor:pointer; display:flex; justify-content:space-between; gap:8px; border-left:3px solid transparent; }
+  #side .item:hover { background:#252935; }
+  #side .item.sel { background:#2b3040; border-left-color:var(--acc); }
+  #side .item.area { color:var(--dim); cursor:default; font-style:italic; }
+  #side .item small { color:var(--dim); white-space:nowrap; }
+  #side .head { padding:10px 12px 4px; color:var(--dim); font-size:12px; text-transform:uppercase; letter-spacing:1px; }
+  #view { position:relative; overflow:hidden; background:#0b0c10; cursor:grab; }
+  #view.drag { cursor:grabbing; }
+  #cv { position:absolute; inset:0; image-rendering:pixelated; }
+  #drop { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; color:var(--dim); padding:40px; }
+  #drop b { color:var(--txt); }
+  footer { grid-column:1/3; padding:5px 12px; background:var(--panel); border-top:1px solid var(--line); color:var(--dim); font-size:12px; display:flex; gap:18px; min-height:28px; flex-wrap:wrap; }
+  #evpanel { position:absolute; right:12px; top:12px; width:300px; max-height:calc(100% - 24px); overflow:auto; background:rgba(29,32,41,.96); border:1px solid var(--line); border-radius:8px; padding:10px 12px; display:none; font-size:13px; cursor:default; }
+  #evpanel h3 { margin:0 0 6px; font-size:14px; color:var(--acc); }
+  #evpanel table { border-collapse:collapse; width:100%; }
+  #evpanel td { border-top:1px solid var(--line); padding:3px 4px; }
+  #evpanel .x { float:right; cursor:pointer; color:var(--dim); }
+  #evpanel pre { white-space:pre-wrap; color:var(--dim); font-size:12px; margin:6px 0 0; }
+  select { background:#2a2e3a; color:var(--txt); border:1px solid #3a3f4d; border-radius:6px; padding:4px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>RPG Maker 95 · Visualiseur</h1>
+    <label class="btn">📂 Ouvrir le dossier du jeu
+      <input id="dir" type="file" webkitdirectory multiple hidden>
+    </label>
+    <label class="chk"><input type="checkbox" id="showEv" checked> Événements</label>
+    <label class="chk"><input type="checkbox" id="showGrid"> Grille</label>
+    <label class="chk"><input type="checkbox" id="showAtr"> Attributs (ATR)</label>
+    <label class="chk">Page <select id="page"><option value="0">1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option></select></label>
+    <button id="zoomOut">−</button><span id="zoomLbl">100 %</span><button id="zoomIn">+</button>
+    <button id="fit">Ajuster</button>
+    <button id="png">Exporter PNG</button>
+  </header>
+  <nav id="side"><div class="head">Cartes</div><div id="list"></div></nav>
+  <main id="view">
+    <canvas id="cv"></canvas>
+    <div id="drop"><div><b>Ouvre le dossier d'un jeu RPG Maker 95</b><br>(celui qui contient le fichier .RPG, les mchip*.bmp, chara.bmp et les eve*.dat)<br><br>Rien n'est envoyé sur Internet : tout est lu dans ton navigateur.</div></div>
+    <div id="evpanel"></div>
+  </main>
+  <footer><span id="status">Aucun jeu chargé</span><span id="hover"></span></footer>
+</div>
+
+<script>
+"use strict";
+// ---------- Lecture des fichiers ----------
+const dec = new TextDecoder('windows-1252');
+const files = new Map();            // nom en minuscules -> File
+let game = null;                    // résultat de parseRPG
+let sheets = {};                    // nom de chip (minuscules) -> {img, atr}
+let chara = null;                   // canvas de chara.bmp avec transparence
+const events = new Map();           // id -> données d'événement (ou null)
+let cur = null;                     // carte affichée
+let zoom = 1, camX = 0, camY = 0;   // caméra en pixels "carte" (32 px par case)
+
+function readerOf(buf) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf);
+  let p = 0;
+  return {
+    get pos() { return p; }, set pos(v) { p = v; }, get eof() { return p >= u8.length; }, size: u8.length,
+    bytes(n) { const b = u8.subarray(p, p + n); p += n; return b; },
+    u16() { const v = dv.getUint16(p, true); p += 2; return v; },
+    u32() { const v = dv.getUint32(p, true); p += 4; return v; },
+    line() { let e = u8.indexOf(10, p); if (e < 0) e = u8.length; const s = dec.decode(u8.subarray(p, e)); p = e + 1; return s; },
+  };
+}
+const cstr = b => { const z = b.indexOf(0); return dec.decode(z < 0 ? b : b.subarray(0, z)); };
+
+// Format reconstitué d'après le chargeur de game.exe (fonction 0x41BC94)
+function parseRPG(buf) {
+  const r = readerOf(buf);
+  const title = cstr(r.bytes(30));
+  const version = cstr(r.bytes(5));
+  const nMusic = parseFloat(version) >= 0.96 ? 12 : 11;
+  const music = [];
+  for (let i = 0; i < nMusic; i++) { const a = r.u32(), b = r.u32(); music.push({ a, b, file: r.line() }); }
+  r.bytes(12); r.bytes(21); r.u32(); r.u32();        // réglages système
+  r.bytes(0x1d28);                                   // 8 personnages × 933 octets
+  r.bytes(200); r.u32();
+  const start = [r.u32(), r.u32(), r.u32()];
+  const maps = [];
+  while (r.pos + 4 <= r.size) {
+    const idx = r.u32();
+    const h = r.bytes(0x51);
+    const hv = new DataView(h.buffer, h.byteOffset, h.byteLength);
+    const m = { idx, name: cstr(h.subarray(0, 0x15)).trim() || ('Carte ' + idx), type: hv.getUint32(0x19, true) };
+    maps.push(m);
+    if (m.type === 2) continue;                      // zone (pas de données de tuiles)
+    m.w = hv.getUint16(0x25, true); m.h = hv.getUint16(0x27, true);
+    m.chips = [r.line(), r.line(), r.line(), r.line()];
+    const n = m.w * m.h;
+    m.tiles = new Uint16Array(n);
+    for (let i = 0; i < n;) {                        // couche 1 : 10 bits tuile + 6 bits répétition
+      const v = r.u16(), t = v & 0x3ff; let c = (v >> 10) + 1;
+      while (c-- && i < n) m.tiles[i++] = t;
+    }
+    m.events = new Uint16Array(n);
+    for (let i = 0; i < n;) {                        // couche 2 : n° d'événement, bit 15 = cases vides à sauter
+      const v = r.u16();
+      if (v & 0x8000) i += (v & 0x7fff) + 1; else m.events[i++] = v;
+    }
+  }
+  return { title, version, music, start, maps };
+}
+
+// eveNNNNN.dat : en-tête de 0x88 octets, 4 pages
+function parseEvent(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf);
+  if (u8.length < 0x88 || dv.getUint32(0, true) !== 0x88) return null;
+  const pages = [];
+  for (let p = 0; p < 4; p++) pages.push({
+    type: u8[12 + p],              // 0 = action, 1 = contact, 2 = automatique (hypothèse)
+    f93: u8[40 + p], f97: u8[44 + p], f9b: u8[48 + p],
+    graphic: dv.getUint16(92 + 2 * p, true),   // < 0x100 : perso (bits 0-5) + direction (bits 6-7) ; sinon tuile + 0x100
+    cond: dv.getUint32(16 + 4 * p, true),
+  });
+  // textes lisibles du script (aperçu)
+  const texts = [];
+  let s = '';
+  for (let i = 0x88; i < u8.length; i++) {
+    const c = u8[i];
+    if (c >= 32 && c !== 127 || c === 10) s += String.fromCharCode(c); else { if (s.length >= 4) texts.push(s); s = ''; }
+  }
+  if (s.length >= 4) texts.push(s);
+  return { pages, texts: texts.map(t => dec.decode(Uint8Array.from(t, ch => ch.charCodeAt(0)))) };
+}
+
+async function loadImage(file) {
+  const bmp = await createImageBitmap(file);
+  const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+  c.getContext('2d').drawImage(bmp, 0, 0);
+  return c;
+}
+let keyRGB = [8, 33, 82];          // couleur transparente (bleu nuit), lue dans chara.bmp
+function keyTransparent(src, fromCorner) {
+  const c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
+  const ctx = c.getContext('2d'); ctx.drawImage(src, 0, 0);
+  const d = ctx.getImageData(0, 0, c.width, c.height), a = d.data;
+  if (fromCorner) keyRGB = [a[0], a[1], a[2]];
+  const [r, g, b] = keyRGB;
+  for (let i = 0; i < a.length; i += 4) if (a[i] === r && a[i + 1] === g && a[i + 2] === b) a[i + 3] = 0;
+  ctx.putImageData(d, 0, 0); return c;
+}
+const fileByName = n => files.get(n.toLowerCase().replace(/^.*[\\/]/, ''));   // ignore les chemins absolus
+
+async function openFolder(list) {
+  files.clear(); events.clear(); sheets = {}; chara = null; game = null; cur = null;
+  for (const f of list) files.set(f.name.toLowerCase(), f);
+  const rpg = [...files.values()].find(f => /\.rpg$/i.test(f.name));
+  if (!rpg) { setStatus("Aucun fichier .RPG trouvé dans ce dossier."); return; }
+  setStatus('Lecture de ' + rpg.name + '…');
+  try { game = parseRPG(await rpg.arrayBuffer()); }
+  catch (e) { setStatus('Erreur de lecture du .RPG : ' + e.message); console.error(e); return; }
+  const cf = fileByName('chara.bmp'); if (cf) chara = keyTransparent(await loadImage(cf), true);
+  buildList();
+  const nMaps = game.maps.filter(m => m.type !== 2).length;
+  setStatus(`${rpg.name} · RPG Maker ${game.version} · ${nMaps} cartes`);
+  document.getElementById('drop').style.display = 'none';
+  const first = game.maps.find(m => m.type !== 2);
+  if (first) selectMap(first);
+}
+
+async function ensureSheets(m) {
+  for (const name of m.chips) {
+    const k = name.toLowerCase();
+    if (sheets[k] !== undefined) continue;
+    const f = fileByName(name + '.bmp');
+    const a = fileByName(name + '.atr');
+    const img = f ? await loadImage(f) : null;
+    // copie avec transparence, pour les tuiles utilisées comme image d'événement
+    sheets[k] = { img, imgKey: img ? keyTransparent(img) : null, atr: a ? new Uint8Array(await a.arrayBuffer()) : null };
+  }
+}
+async function ensureEvents(m) {
+  const ids = new Set(m.events); ids.delete(0);
+  await Promise.all([...ids].filter(id => !events.has(id)).map(async id => {
+    const f = fileByName('eve' + String(id).padStart(5, '0') + '.dat');
+    events.set(id, f ? parseEvent(await f.arrayBuffer()) : null);
+  }));
+}
+
+// ---------- Interface ----------
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d'), view = $('view');
+function setStatus(s) { $('status').textContent = s; }
+
+function buildList() {
+  const L = $('list'); L.innerHTML = '';
+  for (const m of game.maps) {
+    const d = document.createElement('div');
+    d.className = 'item' + (m.type === 2 ? ' area' : '');
+    d.innerHTML = `<span>${m.idx}. ${escapeHtml(m.name)}</span><small>${m.type === 2 ? 'zone' : m.w + '×' + m.h}</small>`;
+    if (m.type !== 2) d.onclick = () => selectMap(m);
+    m.el = d; L.appendChild(d);
+  }
+}
+const escapeHtml = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+async function selectMap(m) {
+  if (cur && cur.el) cur.el.classList.remove('sel');
+  cur = m; m.el.classList.add('sel');
+  $('evpanel').style.display = 'none';
+  setStatus('Chargement de « ' + m.name + ' »…');
+  await ensureSheets(m); await ensureEvents(m);
+  const missing = m.chips.filter(c => !sheets[c.toLowerCase()].img);
+  setStatus(`« ${m.name} » · ${m.w}×${m.h} cases · ${m.events.filter(e => e).length} événements` + (missing.length ? ' · image(s) manquante(s) : ' + missing.join(', ') : ''));
+  fit(); draw();
+}
+
+function resize() { cv.width = view.clientWidth; cv.height = view.clientHeight; draw(); }
+function setZoom(z, cx = cv.width / 2, cy = cv.height / 2) {
+  z = Math.min(4, Math.max(0.1, z));
+  const wx = camX + cx / zoom, wy = camY + cy / zoom;
+  zoom = z; camX = wx - cx / zoom; camY = wy - cy / zoom;
+  $('zoomLbl').textContent = Math.round(zoom * 100) + ' %'; draw();
+}
+function fit() {
+  if (!cur) return;
+  const z = Math.min(cv.width / (cur.w * 32), cv.height / (cur.h * 32));
+  zoom = Math.min(1, Math.max(0.1, z));
+  camX = (cur.w * 32 - cv.width / zoom) / 2; camY = (cur.h * 32 - cv.height / zoom) / 2;
+  $('zoomLbl').textContent = Math.round(zoom * 100) + ' %';
+}
+
+function drawTile(c, m, t, dx, dy, s, sh2 = s, keyed = false) {
+  const sh = sheets[m.chips[t >> 8].toLowerCase()];
+  if (!sh || !sh.img) { c.fillStyle = '#400'; c.fillRect(dx, dy, s, sh2); return; }
+  const k = t & 255;
+  c.drawImage(keyed ? sh.imgKey : sh.img, (k & 7) * 32, (k >> 3) * 32, 32, 32, dx, dy, s, sh2);
+}
+function drawEvent(c, m, id, dx, dy, s, sh2, page) {
+  const e = events.get(id);
+  if (!e) { c.strokeStyle = '#f44'; c.strokeRect(dx + 2, dy + 2, s - 4, sh2 - 4); return; }
+  const g = e.pages[page].graphic;
+  if (g < 0x100) {               // chara.bmp : 64 persos de 2×4 cases, ligne = direction (0 haut, 1 droite, 2 bas, 3 gauche)
+    const ch = g & 63, dir = g >> 6;
+    if (chara) c.drawImage(chara, (ch & 15) * 64, (ch >> 4) * 128 + dir * 32, 32, 32, dx, dy, s, sh2);
+  } else drawTile(c, m, (g - 0x100) & 0x3ff, dx, dy, s, sh2, true);
+}
+
+// Rendu (c, zone visible) ; utilisé à l'écran et pour l'export PNG
+function render(c, m, z, cx, cy, W, H) {
+  c.imageSmoothingEnabled = false;
+  c.fillStyle = '#0b0c10'; c.fillRect(0, 0, W, H);
+  const s = 32 * z;
+  const x0 = Math.max(0, Math.floor(cx / 32)), y0 = Math.max(0, Math.floor(cy / 32));
+  const x1 = Math.min(m.w, Math.ceil((cx + W / z) / 32)), y1 = Math.min(m.h, Math.ceil((cy + H / z) / 32));
+  const page = +$('page').value, showEv = $('showEv').checked, showAtr = $('showAtr').checked;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const dx = Math.round((x * 32 - cx) * z), dy = Math.round((y * 32 - cy) * z), dw = Math.round(((x + 1) * 32 - cx) * z) - dx, dh = Math.round(((y + 1) * 32 - cy) * z) - dy;
+    drawTile(c, m, m.tiles[y * m.w + x], dx, dy, dw, dh);
+  }
+  if (showEv) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const id = m.events[y * m.w + x]; if (!id) continue;
+    const dx = Math.round((x * 32 - cx) * z), dy = Math.round((y * 32 - cy) * z), dw = Math.round(((x + 1) * 32 - cx) * z) - dx, dh = Math.round(((y + 1) * 32 - cy) * z) - dy;
+    drawEvent(c, m, id, dx, dy, dw, dh, page);
+  }
+  if (showAtr && s >= 16) {
+    c.font = `${Math.max(9, Math.round(11 * z))}px monospace`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const t = m.tiles[y * m.w + x], sh = sheets[m.chips[t >> 8].toLowerCase()];
+      const a = sh && sh.atr ? sh.atr[t & 255] : '?';
+      const dx = (x * 32 - cx) * z, dy = (y * 32 - cy) * z;
+      c.fillStyle = 'rgba(0,0,0,.45)'; c.fillRect(dx + s / 2 - 9 * z, dy + s / 2 - 7 * z, 18 * z, 14 * z);
+      c.fillStyle = '#ffd866'; c.fillText(a, dx + s / 2, dy + s / 2);
+    }
+  }
+  if ($('showGrid').checked && s >= 6) {
+    c.strokeStyle = 'rgba(255,255,255,.18)'; c.lineWidth = 1; c.beginPath();
+    for (let x = x0; x <= x1; x++) { const dx = Math.round((x * 32 - cx) * z) + .5; c.moveTo(dx, 0); c.lineTo(dx, H); }
+    for (let y = y0; y <= y1; y++) { const dy = Math.round((y * 32 - cy) * z) + .5; c.moveTo(0, dy); c.lineTo(W, dy); }
+    c.stroke();
+  }
+}
+function draw() {
+  if (!cur || !cur.tiles) { ctx.clearRect(0, 0, cv.width, cv.height); return; }
+  render(ctx, cur, zoom, camX, camY, cv.width, cv.height);
+  if (sel && sel.map === cur) {
+    ctx.strokeStyle = '#e0b04a'; ctx.lineWidth = 2;
+    ctx.strokeRect((sel.x * 32 - camX) * zoom + 1, (sel.y * 32 - camY) * zoom + 1, 32 * zoom - 2, 32 * zoom - 2);
+  }
+}
+
+// ---------- Souris ----------
+let drag = null, sel = null;
+const cellAt = ev => {
+  const r = cv.getBoundingClientRect();
+  return { x: Math.floor((camX + (ev.clientX - r.left) / zoom) / 32), y: Math.floor((camY + (ev.clientY - r.top) / zoom) / 32) };
+};
+cv.addEventListener('mousedown', e => { drag = { x: e.clientX, y: e.clientY, cx: camX, cy: camY, moved: false }; view.classList.add('drag'); });
+window.addEventListener('mouseup', e => {
+  view.classList.remove('drag');
+  if (drag && !drag.moved && cur && e.target === cv) clickCell(cellAt(e));
+  drag = null;
+});
+window.addEventListener('mousemove', e => {
+  if (drag) {
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+    camX = drag.cx - dx / zoom; camY = drag.cy - dy / zoom; draw();
+  }
+  if (cur && cur.tiles && e.target === cv) {
+    const { x, y } = cellAt(e);
+    if (x >= 0 && y >= 0 && x < cur.w && y < cur.h) {
+      const t = cur.tiles[y * cur.w + x], id = cur.events[y * cur.w + x];
+      const sh = sheets[cur.chips[t >> 8].toLowerCase()];
+      $('hover').textContent = `(${x}, ${y}) · tuile ${cur.chips[t >> 8]} #${t & 255}` +
+        (sh && sh.atr ? ` · ATR ${sh.atr[t & 255]}` : '') + (id ? ` · événement ${id}` : '');
+    } else $('hover').textContent = '';
+  }
+});
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = cv.getBoundingClientRect();
+  setZoom(zoom * (e.deltaY < 0 ? 1.2 : 1 / 1.2), e.clientX - r.left, e.clientY - r.top);
+}, { passive: false });
+
+const TYPES = ['Action (touche)', 'Contact', 'Automatique', 'Type 3'];
+function clickCell({ x, y }) {
+  if (x < 0 || y < 0 || x >= cur.w || y >= cur.h) return;
+  sel = { map: cur, x, y }; draw();
+  const id = cur.events[y * cur.w + x], P = $('evpanel');
+  if (!id) { P.style.display = 'none'; return; }
+  const e = events.get(id);
+  let h = `<span class="x" onclick="this.parentNode.style.display='none'">✕</span><h3>Événement ${id}</h3>`;
+  h += `<div style="color:var(--dim)">Case (${x}, ${y}) · eve${String(id).padStart(5, '0')}.dat</div>`;
+  if (!e) h += '<p>Fichier absent ou format inconnu.</p>';
+  else {
+    h += '<table><tr><td></td><td>Page 1</td><td>2</td><td>3</td><td>4</td></tr>';
+    h += '<tr><td>Déclenchement</td>' + e.pages.map(p => `<td>${p.type}</td>`).join('') + '</tr>';
+    h += '<tr><td>Image</td>' + e.pages.map(p => `<td>${p.graphic < 0x100 ? 'perso ' + (p.graphic & 63) + ' ' + '↑→↓←'[p.graphic >> 6] : 'tuile ' + (p.graphic - 0x100)}</td>`).join('') + '</tr>';
+    h += '<tr><td>Condition</td>' + e.pages.map(p => `<td>${p.cond ? '0x' + p.cond.toString(16) : '–'}</td>`).join('') + '</tr>';
+    h += '</table>';
+    if (e.texts.length) h += '<pre>' + escapeHtml(e.texts.join('\n')) + '</pre>';
+  }
+  P.innerHTML = h; P.style.display = 'block';
+}
+
+// ---------- Boutons ----------
+$('dir').addEventListener('change', e => { if (e.target.files.length) openFolder(e.target.files); });
+['showEv', 'showGrid', 'showAtr', 'page'].forEach(id => $(id).addEventListener('change', draw));
+$('zoomIn').onclick = () => setZoom(zoom * 1.25);
+$('zoomOut').onclick = () => setZoom(zoom / 1.25);
+$('fit').onclick = () => { fit(); draw(); };
+$('png').onclick = () => {
+  if (!cur || !cur.tiles) return;
+  const W = cur.w * 32, H = cur.h * 32;
+  if (W * H > 120e6) { alert('Carte trop grande pour un export en taille réelle.'); return; }
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  render(c.getContext('2d'), cur, 1, 0, 0, W, H);
+  c.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = cur.name.replace(/[^\w\- ]+/g, '_') + '.png'; a.click(); });
+};
+// glisser-déposer d'un dossier
+view.addEventListener('dragover', e => e.preventDefault());
+view.addEventListener('drop', async e => {
+  e.preventDefault();
+  const out = [];
+  const walk = ent => new Promise(res => {
+    if (ent.isFile) ent.file(f => { out.push(f); res(); }, res);
+    else ent.createReader().readEntries(async es => { for (const x of es) await walk(x); res(); }, res);
+  });
+  for (const it of e.dataTransfer.items) { const ent = it.webkitGetAsEntry && it.webkitGetAsEntry(); if (ent) await walk(ent); }
+  if (out.length) openFolder(out);
+});
+window.addEventListener('resize', resize);
+resize();
+</script>
+</body>
+</html>

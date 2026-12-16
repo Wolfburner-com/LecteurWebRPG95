@@ -654,8 +654,14 @@ async function execCommand(c, run, next) {
     case 26: await cmdPicture(c, run); return 0;
     case 27: await cmdInn(c, run); return 0;                  // auberge (0x432CAD → 0x431583)
     case 28: await cmdShop(c, run); return 0;                 // magasin (0x432CBC → 0x4318F5)
-    case 30:                                                  // fin de la partie (0x432EE7) : retour au titre
-      closeMessage(); G.over = true; log('<b>Fin de la partie</b>'); return 0;
+    case 30:                                                  // fin de la partie (0x432EE7)
+      // musique arrêtée (0x42F860), palette vers le noir (0x432042(5)), puis la boucle de jeu s'arrête comme avec
+      // « Exit » du menu System (0x427687) : le lecteur revient à l'écran d'accueil
+      closeMessage(); SON.stopMusic();
+      await screenEffect(5, [0, 0, 0, 0], false);
+      G.over = true; log('<b>Fin de la partie</b>');
+      setTimeout(() => openFolder(G.fileList), 0);
+      return 0;
     case 31:                                                  // retour à la carte après une image (0x431455)
       closeMessage();
       if (G.scr === -1) return 0;
@@ -1304,10 +1310,6 @@ function drawUI() {
       drawText(t, tx, y + P + i * RH + (ch.pos ? (RH - LINE_H) / 2 + 1 : 0));
       if (i === ch.sel && !$('transp').checked) { ui.fillStyle = '#fff'; ui.fillText(t, tx, y + P + i * RH + (ch.pos ? (RH - LINE_H) / 2 + 1 : 0)); }   // sélection Windows : blanc sur bleu
     });
-  }
-  if (G.over) {
-    ui.fillStyle = 'rgba(0,0,0,0.6)'; ui.fillRect(0, 0, SCREEN_W, SCREEN_H);
-    ui.fillStyle = '#fff'; ui.textAlign = 'center'; ui.fillText('Fin de la partie (rouvrir le dossier pour recommencer)', SCREEN_W / 2, SCREEN_H / 2); ui.textAlign = 'left';
   }
 }
 

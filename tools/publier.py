@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import shutil
+import stat
 import struct
 import sys
 
@@ -43,6 +44,19 @@ def bitmaps_exe(chemin):
     return out
 
 
+def efface_lecture_seule(fonction, chemin, _erreur):
+    """Certains fichiers de jeu sont en lecture seule (copiés d'un CD) : on retire l'attribut pour pouvoir les effacer."""
+    os.chmod(chemin, stat.S_IWRITE)
+    fonction(chemin)
+
+
+def copie(src, dst):
+    """Copie le contenu seulement, sans l'attribut lecture seule de l'original."""
+    if os.path.isdir(dst):
+        dst = os.path.join(dst, os.path.basename(src))
+    shutil.copyfile(src, dst)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('jeu', help='dossier du jeu (celui du .RPG)')
@@ -62,10 +76,10 @@ def main():
     params = json.load(open(params_chemin, encoding='utf-8')) if os.path.exists(params_chemin) else None
     if os.path.isdir(sortie):
         for f in os.listdir(sortie):
-            if f == 'parametres.json':
+            if f in ('parametres.json', MARQUE):
                 continue
             p = os.path.join(sortie, f)
-            shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
+            shutil.rmtree(p, onexc=efface_lecture_seule) if os.path.isdir(p) else efface_lecture_seule(os.remove, p, None)
     os.makedirs(sortie, exist_ok=True)
     open(os.path.join(sortie, MARQUE), 'w').close()
 
@@ -76,24 +90,24 @@ def main():
     html = html.replace(ancre, '<script>window.PUBLICATION = "parametres.json";</script>\n' + ancre)
     open(os.path.join(sortie, 'game.html'), 'w', encoding='utf-8', newline='\n').write(html)
     for f in ('rpg95.js', 'combat.js', 'son.js'):
-        shutil.copy2(os.path.join(RACINE, f), sortie)
+        copie(os.path.join(RACINE, f), sortie)
 
     # Banque d'instruments et sa licence
     os.makedirs(os.path.join(sortie, 'sons'))
     sf2 = os.path.join(RACINE, 'sons', 'banque.sf2')
     if os.path.exists(sf2):
-        shutil.copy2(sf2, os.path.join(sortie, 'sons'))
+        copie(sf2, os.path.join(sortie, 'sons'))
     else:
         print('Attention : sons/banque.sf2 absent, les musiques utiliseront le synthé simple.')
     for f in os.listdir(os.path.join(RACINE, 'sons')):
         if f.lower().startswith('licence'):
-            shutil.copy2(os.path.join(RACINE, 'sons', f), os.path.join(sortie, 'sons'))
+            copie(os.path.join(RACINE, 'sons', f), os.path.join(sortie, 'sons'))
 
     # Logo, et écrans de démarrage tirés de l'exe (qui, lui, n'est pas publié)
     logo = None
     if a.logo and os.path.exists(a.logo):
         logo = 'logo' + os.path.splitext(a.logo)[1].lower()
-        shutil.copy2(a.logo, os.path.join(sortie, logo))
+        copie(a.logo, os.path.join(sortie, logo))
     demarrage = []
     for f in fichiers:
         if f.lower().endswith('.exe'):
@@ -117,9 +131,9 @@ def main():
     for f in fichiers:
         if f.lower().endswith(EXCLUS) or f.lower() == 'liste.json':
             continue
-        shutil.copy2(os.path.join(jeu, f), os.path.join(sortie, 'jeu'))
-        liste.append(f)
-        total += os.path.getsize(os.path.join(jeu, f))
+        copie(os.path.join(jeu, f), os.path.join(sortie, 'jeu'))
+        liste.append([f, os.path.getsize(os.path.join(jeu, f))])   # taille : pour la barre de chargement
+        total += liste[-1][1]
     json.dump(liste, open(os.path.join(sortie, 'jeu', 'liste.json'), 'w', encoding='utf-8'), ensure_ascii=False)
 
     # Paramètres : ceux déjà présents sont gardés, on complète seulement ce qui manque

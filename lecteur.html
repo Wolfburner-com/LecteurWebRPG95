@@ -559,7 +559,7 @@ function tick() {                      // un top du moteur (0x420175 et suivante
 }
 function frame(now) {
   requestAnimationFrame(frame);
-  if (!G) return;
+  if (!G) { if (PRE) drawPre(now); return; }
   if (!G.map) {                        // écran d'accueil : pas encore de carte
     if (G.wait && G.wait.until !== undefined && now >= G.wait.until) endWait();
     G.last = now; render(); return;
@@ -1824,17 +1824,41 @@ async function splashScreens() {
 
 // Ajout du lecteur (mode publication) : logo de l'auteur avant les écrans ASCII et RPG Maker, en fondu, sur la
 // couleur de son coin. Il attend un clic ou une touche, ce qui autorise aussi le son (règle des navigateurs).
+// Pendant le chargement du jeu (PRE, sans partie G), le logo est déjà là, avec une barre de progression à la place
+// de l'invitation ; logoScreen reprend ensuite le même logo sans nouveau fondu.
+let PRE = null;
+async function logoLayout(url) {
+  const src = await RPG95.loadImage(await (await fetch(url)).blob());
+  const k = Math.min((SCREEN_H - 60) / src.height, SCREEN_W / src.width), w = Math.round(src.width * k), h = Math.round(src.height * k);
+  const img = document.createElement('canvas'); img.width = w; img.height = h;   // réduit une fois, avec lissage
+  const c = img.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(src, 0, 0, w, h);
+  const [r, g, b] = c.getImageData(0, 0, 1, 1).data;
+  return { img, x: (SCREEN_W - w) >> 1, y: 12, w, h, black: true, bg: `rgb(${r},${g},${b})` };
+}
+function drawPre(now) {
+  const p = PRE; p.alpha = Math.min(1, (now - p.t0) / 500);
+  ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+  ctx.globalAlpha = p.alpha; ctx.fillStyle = p.bg; ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+  ctx.drawImage(p.img, p.x, p.y, p.w, p.h); ctx.globalAlpha = 1;
+  dctx.setTransform(1, 0, 0, 1, 0, 0); dctx.imageSmoothingEnabled = false; dctx.drawImage(buf, 0, 0, cv.width, cv.height);
+  const k = cv.width / SCREEN_W; dctx.setTransform(k, 0, 0, k, 0, 0);
+  dctx.globalAlpha = p.alpha;
+  const W = 300, X = (SCREEN_W - W) / 2, Y = SCREEN_H - 40;
+  dctx.strokeStyle = '#8fc8ff'; dctx.lineWidth = 1; dctx.strokeRect(X - 0.5, Y - 0.5, W + 1, 9);
+  dctx.fillStyle = '#4aa8ff'; dctx.fillRect(X + 1, Y + 1, (W - 2) * Math.min(1, p.total ? p.done / p.total : 0), 6);
+  dctx.font = FONT; dctx.textBaseline = 'top'; dctx.textAlign = 'center'; dctx.fillStyle = '#d8ecff';
+  const mo = n => (n / 1e6).toFixed(1).replace('.', ',');
+  dctx.fillText(p.error || `${TX('Loading', 'Chargement')}… ${mo(p.done)} / ${mo(p.total)} Mo`, SCREEN_W / 2, Y + 14);
+  dctx.textAlign = 'left'; dctx.globalAlpha = 1; dctx.setTransform(1, 0, 0, 1, 0, 0);
+}
 async function logoScreen() {
-  let img;
-  try { img = await RPG95.loadImage(await (await fetch(PUB.logo.image)).blob()); } catch (e) { return; }
-  const k = Math.min((SCREEN_H - 60) / img.height, SCREEN_W / img.width), w = Math.round(img.width * k), h = Math.round(img.height * k);
-  const c = document.createElement('canvas'); c.width = c.height = 1;
-  const cx = c.getContext('2d'); cx.drawImage(img, 0, 0, 1, 1, 0, 0, 1, 1);
-  const [r, g, b] = cx.getImageData(0, 0, 1, 1).data;
-  G.picture = { img, x: (SCREEN_W - w) >> 1, y: 12, w, h, black: true, bg: `rgb(${r},${g},${b})`, alpha: 0 };
+  let pic = null;
+  if (PRE) { pic = PRE; PRE = null; }
+  else try { pic = await logoLayout(PUB.logo.image); } catch (e) { return; }
+  G.picture = { img: pic.img, x: pic.x, y: pic.y, w: pic.w, h: pic.h, black: true, bg: pic.bg, alpha: pic.alpha || 0 };
   G.scr = -2;
   const fade = async (a, b) => { for (let i = 1; i <= 10; i++) { G.picture.alpha = a + (b - a) * i / 10; await waitFor({ until: performance.now() + 50 }); } };
-  await fade(0, 1);
+  if (G.picture.alpha < 1) await fade(G.picture.alpha, 1);
   G.picture.alpha = 1;
   G.picture.prompt = TX('Click or press a key to play', 'Cliquez ou appuyez sur une touche pour jouer');
   await waitFor({});
@@ -2355,20 +2379,34 @@ async function startPublication() {
   $('tick').value = t;
   $('volume').value = PUB.volume; SON.setVolume(PUB.volume / 100);
   fitCanvas();
-  const bank = PUB.banque ? SON.useDefaultBank(PUB.banque).catch(() => SON.setBank(null)) : SON.setBank(null);
-  const noms = await (await fetch(PUB.jeu + 'liste.json')).json();
-  let n = 0;
-  const files = await Promise.all(noms.map(async nom => {
-    const r = await fetch(PUB.jeu + encodeURIComponent(nom));
-    if (!r.ok) throw new Error(nom + ' : ' + r.status);
-    const f = new File([await r.blob()], nom);
-    msg(`Chargement… ${Math.round(++n * 100 / noms.length)} %`);
-    return f;
-  }));
+  // Progression : octets reçus sur le total (tailles des fichiers du jeu dans liste.json, taille de la banque annoncée
+  // par le serveur). Avec un logo, il s'affiche tout de suite avec la barre ; sans logo, un pourcentage en texte.
+  const prog = { done: 0, total: 0 };
+  const show = () => { if (PRE) { PRE.done = prog.done; PRE.total = prog.total; } else msg(`Chargement… ${prog.total ? Math.floor(prog.done * 100 / prog.total) : 0} %`); };
+  async function get(url, taille) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(url + ' : ' + r.status);
+    if (taille === undefined) { taille = +r.headers.get('Content-Length') || 0; prog.total += taille; }
+    let n = 0;
+    if (!r.body) { const b = await r.blob(); prog.done += b.size - n; show(); return b; }
+    const rd = r.body.getReader(), parts = [];
+    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; prog.done += value.length; show(); }
+    if (taille && n !== taille) prog.total += n - taille;     // taille annoncée inexacte : on corrige le total
+    return new Blob(parts);
+  }
+  if (PUB.logo) try { PRE = Object.assign(await logoLayout(PUB.logo.image), { t0: performance.now(), alpha: 0, done: 0, total: 0 }); $('drop').style.display = 'none'; } catch (e) {}
+  const liste = (await (await fetch(PUB.jeu + 'liste.json')).json()).map(x => typeof x === 'string' ? [x, undefined] : x);
+  for (const [, t] of liste) prog.total += t || 0;
+  const bank = PUB.banque ? get(PUB.banque).then(b => SON.useBankFile(new File([b], baseName(PUB.banque)), false)).catch(() => SON.setBank(null)) : SON.setBank(null);
+  const files = await Promise.all(liste.map(async ([nom, t]) => new File([await get(PUB.jeu + encodeURIComponent(nom), t)], nom)));
   await bank;
   await openFolder(files);
 }
-if (window.PUBLICATION) startPublication().catch(e => { $('drop').innerHTML = '<div>Impossible de charger le jeu : ' + escapeHtml(e.message) + '</div>'; console.error(e); });
+if (window.PUBLICATION) startPublication().catch(e => {
+  if (PRE) PRE.error = 'Impossible de charger le jeu : ' + e.message;
+  else $('drop').innerHTML = '<div>Impossible de charger le jeu : ' + escapeHtml(e.message) + '</div>';
+  console.error(e);
+});
 </script>
 </body>
 </html>

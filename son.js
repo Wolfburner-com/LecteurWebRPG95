@@ -221,6 +221,7 @@ const SON = (() => {
   // vélocités, échantillon (mono, fréquence, boucle), note de référence, accord, volume, panoramique, enveloppe.
   let bank = null;
   const tc2s = tc => tc <= -32768 ? 0 : Math.pow(2, tc / 1200);          // timecents → secondes
+  const lfoHz = c => 8.176 * Math.pow(2, c / 1200);                      // cents absolus → Hz (SF2 : 0 = 8,176 Hz)
   function fourcc(d, p) { return String.fromCharCode(d[p], d[p + 1], d[p + 2], d[p + 3]); }
   function* riff(d, v, s, e) {                                          // morceaux RIFF entre s et e
     for (let p = s; p + 8 <= e;) {
@@ -263,13 +264,15 @@ const SON = (() => {
       }
       waves.set(i, smp); return smp;
     };
-    // Articulation : connexions source → destination ; seules les valeurs fixes, et la note ou la vélocité vers les
-    // durées de l'enveloppe de volume, sont reprises (pas de vibrato ni d'enveloppe de hauteur)
+    // Articulation : connexions source → destination. Reprises : les valeurs fixes, la note ou la vélocité vers les
+    // durées de l'enveloppe de volume, et le LFO (vibrato, avec ou sans la molette CC1, et trémolo)
     const art = (c, a) => {
       for (const x of riff(d, v, c.s, c.e)) if (x.id === 'art1' || x.id === 'art2') {
         const cbs = v.getUint32(x.s, true), k = v.getUint32(x.s + 4, true);
         for (let i = 0; i < k; i++) {
           const q = x.s + cbs + 12 * i, src = v.getUint16(q, true), ctl = v.getUint16(q + 2, true), dst = v.getUint16(q + 4, true), sc = v.getInt32(q + 8, true);
+          if (src === 1 && dst === 3) { if (ctl === 0) a.lfo.pitch = sc / 65536; else if (ctl === 0x81) a.lfo.cc1 = sc / 65536; continue; }   // LFO → hauteur (cents)
+          if (src === 1 && dst === 1 && ctl === 0) { a.lfo.vol = sc / 655360; continue; }   // LFO → atténuation (dB)
           if (ctl) continue;
           if (src === 0) a.fix[dst] = sc;
           else if (src === 3 || src === 2) a.mod.push([src, dst, sc]);   // note (3) ou vélocité (2) → durée
@@ -279,7 +282,7 @@ const SON = (() => {
     };
     const presets = new Map();
     for (const ins of riff(d, v, lins.s, lins.e)) if (ins.id === 'ins ') {
-      let head = null, ia = { fix: {}, mod: [] };
+      let head = null, ia = { fix: {}, mod: [], lfo: {} };
       const regs = [];
       for (const c of riff(d, v, ins.s, ins.e)) {
         if (c.id === 'insh') head = { bank: v.getUint32(c.s + 4, true), prog: v.getUint32(c.s + 8, true) };
@@ -290,7 +293,7 @@ const SON = (() => {
             if (x.id === 'rgnh') { g.kl = v.getUint16(x.s, true); g.kh = v.getUint16(x.s + 2, true); g.vl = v.getUint16(x.s + 4, true); g.vh = v.getUint16(x.s + 6, true); g.group = v.getUint16(x.s + 10, true); }
             else if (x.id === 'wsmp') g.ws = wsmp(x.s);
             else if (x.id === 'wlnk') g.wave = v.getUint32(x.s + 8, true);
-            else if (x.id === 'lart' || x.id === 'lar2') g.ra = art(x, { fix: {}, mod: [] });
+            else if (x.id === 'lart' || x.id === 'lar2') g.ra = art(x, { fix: {}, mod: [], lfo: {} });
           }
           regs.push(g);
         }
@@ -311,6 +314,12 @@ const SON = (() => {
                 decay: val(0x207, -0x80000000) / 65536, release: val(0x209, -0x80000000) / 65536 },
           sustain: f[0x20a] !== undefined ? Math.max(0, Math.min(1, f[0x20a] / 65536 / 1000)) : 1,
           mod: a.mod, dbRange: 96,
+          // LFO unique du DLS 1 : fréquence en hauteur absolue (440 Hz = 6900 cents), retard en timecents
+          ...(() => {
+            const l = a.lfo, hz = f[0x104] !== undefined ? 440 * Math.pow(2, (f[0x104] / 65536 - 6900) / 1200) : 5, dl = val(0x105, -0x80000000) / 65536;
+            return { vib: { freq: hz, delay: dl, pitch: l.pitch || 0, wave: 'sine' }, cc1: l.cc1 || 0,
+              mlfo: l.vol ? { freq: hz, delay: dl, pitch: 0, fc: 0, vol: l.vol * 10, wave: 'sine' } : null };
+          })(),
         });
       }
       const drum = !!(head.bank & 0x80000000);
@@ -382,7 +391,13 @@ const SON = (() => {
             sustain: Math.pow(10, -Math.max(0, add(37)) / 200), mod: [], dbRange: 100, keyHold: add(39), keyDecay: add(40),
             // Enveloppe de modulation vers la hauteur : certains instruments sont accordés bas (accord grossier −7)
             // et remontés par elle (+700 cents) : sans elle, ils jouent faux
-            menv: add(7) ? { pitch: add(7), delay: add(25, -12000), attack: add(26, -12000), hold: add(27, -12000), decay: add(28, -12000),
+            // LFO de vibrato (générateurs 6, 23, 24) et LFO de modulation (5, 10, 13, 21, 22) ; modulateur par défaut
+            // de la norme : molette (CC1) → profondeur du vibrato, 50 cents. Filtre passe-bas (8, 9), coupure modulée
+            // par l'enveloppe de modulation (11). Les modulateurs propres aux instruments (imod, pmod) ne sont pas lus ❓
+            vib: { freq: lfoHz(add(24)), delay: add(23, -12000), pitch: add(6), wave: 'triangle' }, cc1: 50,
+            mlfo: (add(5) || add(10) || add(13)) ? { freq: lfoHz(add(22)), delay: add(21, -12000), pitch: add(5), fc: add(10), vol: add(13), wave: 'triangle' } : null,
+            fc: add(8, 13500), q: add(9),
+            menv: (add(7) || add(11)) ? { pitch: add(7), fc: add(11), delay: add(25, -12000), attack: add(26, -12000), hold: add(27, -12000), decay: add(28, -12000),
               sustain: 1 - Math.max(0, Math.min(1000, add(29))) / 1000, release: add(30, -12000), keyHold: add(31), keyDecay: add(32) } : null,
           });
         }
@@ -426,7 +441,7 @@ const SON = (() => {
       this.ch = Array.from({ length: 16 }, () => this.newCh());
       this.voices = [];
     }
-    newCh() { return { prog: 0, msb: 0, vol: 100 / 127, expr: 1, pan: 0, bend: 0, range: 2, sus: false, held: [], rpn: 0x3fff, node: null, panNode: null }; }
+    newCh() { return { prog: 0, msb: 0, vol: 100 / 127, expr: 1, pan: 0, bend: 0, range: 2, sus: false, held: [], rpn: 0x3fff, node: null, panNode: null, mod: 0 }; }
     chanOut(n) {
       const ch = this.ch[n];
       if (!ch.node) {
@@ -439,7 +454,7 @@ const SON = (() => {
     }
     reset(t) {                                   // reprise du morceau : contrôleurs remis à zéro
       for (const v of [...this.voices]) this.release(v, t);
-      this.ch.forEach((ch, n) => { ch.prog = 0; ch.msb = 0; ch.bend = 0; ch.sus = false; ch.held = []; ch.expr = 1; ch.vol = 100 / 127; ch.pan = 0;
+      this.ch.forEach((ch, n) => { ch.prog = 0; ch.msb = 0; ch.bend = 0; ch.mod = 0; ch.sus = false; ch.held = []; ch.expr = 1; ch.vol = 100 / 127; ch.pan = 0;
         if (ch.node) { ch.node.gain.setValueAtTime(ch.vol, t); ch.panNode.pan.setValueAtTime(0, t); } });
     }
     kill() {
@@ -469,6 +484,10 @@ const SON = (() => {
         case 7: ch.vol = val / 127; this.chanOut(n).gain.setValueAtTime(ch.vol * ch.expr, t); break;
         case 11: ch.expr = val / 127; this.chanOut(n).gain.setValueAtTime(ch.vol * ch.expr, t); break;
         case 10: this.chanOut(n); ch.pan = (val - 64) / 64; ch.panNode.pan.setValueAtTime(Math.max(-1, Math.min(1, ch.pan)), t); break;
+        case 1:                                  // molette de modulation : profondeur du vibrato des voix en cours
+          ch.mod = val / 127;
+          for (const v of this.voices) if (v.ch === n && v.vibG) v.vibG.gain.setValueAtTime(v.vibBase + v.cc1 * ch.mod, t);
+          break;
         case 64: ch.sus = val >= 64; if (!ch.sus) { for (const v of ch.held) this.release(v, t); ch.held = []; } break;
         case 101: ch.rpn = (ch.rpn & 0x7f) | (val << 7); break;
         case 100: ch.rpn = (ch.rpn & 0x3f80) | val; break;
@@ -499,6 +518,7 @@ const SON = (() => {
         if (g.cancelAndHoldAtTime) g.cancelAndHoldAtTime(t); else { g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); }
         g.setTargetAtTime(0, t, Math.max(0.003, v.sampled ? r / 11 : r / 4));   // DLS : −96 dB en r, linéaire en dB
         v.srcs.forEach(s => s.stop(t + Math.min(r, 8) + 0.05));
+        if (v.lfos) v.lfos.forEach(o => o.stop(t + Math.min(r, 8) + 0.05));
         if (v.menv && !fast) {                             // relâchement de l'enveloppe de hauteur
           // Le séquenceur annonce la fin de note jusqu'à 0,2 s d'avance : sans point posé à t, la rampe partirait du
           // dernier point (fin de l'attaque) et toute la note glisserait vers le bas
@@ -524,7 +544,37 @@ const SON = (() => {
         src.playbackRate.value = Math.pow(2, ((key - r.root) * 100 * r.scale + r.tune) / 1200);
         src.detune.value = ch.bend * 100;
         pan.pan.value = r.pan;
-        src.connect(env); env.connect(pan); pan.connect(this.chanOut(n));
+        // Filtre passe-bas (SF2) : coupure en cents absolus, résonance en centibels ; ouvert au-delà de 13 500 cents
+        let flt = null;
+        if ((r.fc !== undefined && r.fc < 13500) || (r.menv && r.menv.fc) || (r.mlfo && r.mlfo.fc)) {
+          flt = c.createBiquadFilter(); flt.type = 'lowpass';
+          flt.frequency.value = Math.min(c.sampleRate / 2 - 100, lfoHz(Math.min(r.fc ?? 13500, 13500)));
+          flt.Q.value = Math.max(0, (r.q || 0) / 10);
+        }
+        // Trémolo : un gain modulé par le LFO de modulation
+        let trem = null;
+        if (r.mlfo && r.mlfo.vol) { trem = c.createGain(); trem.gain.value = 1; }
+        let node = src;
+        if (flt) { node.connect(flt); node = flt; }
+        node.connect(env); node = env;
+        if (trem) { node.connect(trem); node = trem; }
+        node.connect(pan); pan.connect(this.chanOut(n));
+        // LFO : une oscillation (triangle en SF2, sinus en DLS) qui démarre après son retard
+        const lfos = [];
+        const lfo = (hz, delay, wave) => { const o = c.createOscillator(); o.type = wave; o.frequency.value = Math.max(0.01, hz); o.start(t + tc2s(delay)); lfos.push(o); return o; };
+        let vibG = null, vibBase = 0;
+        if (r.vib && (r.vib.pitch || r.cc1)) {
+          const o = lfo(r.vib.freq, r.vib.delay, r.vib.wave);
+          vibBase = r.vib.pitch; vibG = c.createGain(); vibG.gain.value = vibBase + r.cc1 * (ch.mod || 0);
+          o.connect(vibG); vibG.connect(src.detune);
+        }
+        if (r.mlfo) {
+          const m = r.mlfo, o = lfo(m.freq, m.delay, m.wave);
+          const to = (amount, param) => { const g = c.createGain(); g.gain.value = amount; o.connect(g); g.connect(param); };
+          if (m.pitch) to(m.pitch, src.detune);
+          if (m.fc && flt) to(m.fc, flt.detune);
+          if (m.vol && trem) { const dpt = 1 - Math.pow(10, -Math.abs(m.vol) / 200); trem.gain.value = 1 - dpt / 2; to(-Math.sign(m.vol) * dpt / 2, trem.gain); }
+        }
         // Enveloppe de volume : retard, attaque linéaire, maintien, déclin linéaire en dB jusqu'au palier
         const tc = { ...r.tc };
         for (const [src2, dst, sc] of r.mod) { const x = (src2 === 3 ? key : vel) / 128 * sc / 65536; if (dst === 0x207) tc.decay += x; else if (dst === 0x206) tc.attack += x; }
@@ -534,6 +584,7 @@ const SON = (() => {
         if (r.menv) {                                      // SF2 : enveloppe de modulation (0 → 1 → palier) × cents
           const m = r.menv, cs = c.createConstantSource(), mg = c.createGain(), o = cs.offset;
           mg.gain.value = m.pitch; cs.connect(mg); mg.connect(src.detune);
+          if (m.fc && flt) { const fg = c.createGain(); fg.gain.value = m.fc; cs.connect(fg); fg.connect(flt.detune); }
           const md = tc2s(m.delay), ma = Math.max(0.001, tc2s(m.attack)), mh = tc2s(m.hold + m.keyHold * (60 - key)), mdec = tc2s(m.decay + m.keyDecay * (60 - key));
           o.setValueAtTime(0, t);
           if (md > 0) o.setValueAtTime(0, t + md);
@@ -559,9 +610,13 @@ const SON = (() => {
         src.start(t);
         if (!r.loop) src.stop(t + delay + att + hold + s.data.length / s.rate / src.playbackRate.value + 0.05);
         else if (r.sustain <= 1e-4) src.stop(th + dec + 0.05);
-        const voice = { ch: n, key, env, srcs: [src], det: [0], r: rel, sampled: true, loop: !!r.loop, group: r.group, menv };
+        const voice = { ch: n, key, env, srcs: [src], det: [0], r: rel, sampled: true, loop: !!r.loop, group: r.group, menv, lfos, vibG, vibBase, cc1: r.cc1 || 0 };
         src.i = 0;
-        src.onended = () => { const i = this.voices.indexOf(voice); if (i >= 0) this.voices.splice(i, 1); if (menv) try { menv.cs.stop(); } catch (e) {} };
+        src.onended = () => {
+          const i = this.voices.indexOf(voice); if (i >= 0) this.voices.splice(i, 1);
+          if (menv) try { menv.cs.stop(); } catch (e) {}
+          for (const o of lfos) try { o.stop(); } catch (e) {}
+        };
         this.voices.push(voice);
       }
     }

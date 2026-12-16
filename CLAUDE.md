@@ -60,7 +60,8 @@ Langue du projet, des commentaires et de l'interface : **français**.
   - [x] banque libre servie avec le lecteur : GeneralUser GS 2.0.3 dans `sons/banque.sf2`
   - [x] enveloppe de hauteur des SF2 (instruments accordés par elle, ex. l'ocarina de GeneralUser GS)
   - [x] auberge (commande 27, musique système 11 jouée une fois)
-  - [ ] vibrato (LFO), filtre et modulateurs des banques
+  - [x] vibrato et trémolo (LFO), molette de modulation, filtre passe-bas des SF2
+  - [ ] modulateurs propres aux instruments SF2 (imod, pmod)
 
 ## Points connus
 - Les noms de fichiers sont insensibles à la casse (`mchip0.bmp` / `MCHIP0`), et certains chemins sont absolus (`C:\RPG95\Wolf\x.mid`) : ne garder que le nom.

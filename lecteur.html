@@ -983,8 +983,12 @@ function wrapLines(text, maxW) {
   return out;
 }
 function renderOverlay() {
+  // La carte et les personnages passent par la palette de l'écran. Les images (commande 26) sont copiées par Windows
+  // dans la surface de l'écran (0x41703B → 0x4171E9) : sur un Windows en couleurs réelles elles gardent leurs
+  // couleurs (vérifié par l'utilisateur : textes turquoise de l'intro de Wolf) ; en 256 couleurs elles prendraient
+  // les entrées les plus proches ❓.
+  applyPalette();
   if (G.picture) ctx.drawImage(G.picture.img, G.picture.x, G.picture.y, G.picture.w, G.picture.h);
-  applyPalette();                      // la carte et les images passent par la palette, pas les fenêtres
 }
 function drawUI() {
   ctx.font = FONT;                    // mesures du texte en pixels du jeu

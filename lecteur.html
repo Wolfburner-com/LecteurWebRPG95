@@ -1118,9 +1118,17 @@ function menuText(t, x, y, on) {             // texte d'une ligne : blanc sur la
   if (on && !$('transp').checked) { ui.fillStyle = '#fff'; ui.fillText(t, x, y); }
   else drawText(t, x, y);
 }
-// Message bref (0x42B2F1 : texte et durée en secondes)
+// Message bref (0x42B2F1 : texte et durée en secondes), dans la fenêtre de message du bas (capture du jeu original)
+// Rien à afficher (« Tu n'as aucun objet. »…) : fenêtre d'une ligne en (100, 126), qui déborde à droite de l'écran
+// (capture du jeu original) ; elle attend la touche ❓
+async function notice(text) {
+  const w = menuWin({ x: 100, y: 126, w: 560, h: 32, items: [], cursor: false,
+    draw: w => drawText(text, w.x + 10, w.y + 8) });
+  await pick(w);
+  closeWin(w);
+}
 async function flash(text, sec = 0.5) {
-  G.msg = { x: MSG.x, y: MSG.yTop, w: MSG.w, h: MSG.h, text };
+  G.msg = { x: MSG.x, y: MSG.yBottom, w: MSG.w, h: MSG.h, text };
   await waitTenths(Math.round(sec * 10));
   G.msg = null;
 }
@@ -1200,7 +1208,7 @@ function drawStatus(w) {
 async function menuItems() {
   for (;;) {
     const ids = G.inventory.map((n, i) => n > 0 && G.items[i] ? i : -1).filter(i => i >= 0);
-    if (!ids.length) { await flash(STR(90)); return; }
+    if (!ids.length) { await notice(STR(90)); return; }
     const w = itemList(ids, i => `(${G.inventory[i]})`);
     const k = await pick(w);
     closeWin(w);
@@ -1255,18 +1263,17 @@ async function menuEquip() {
     const s = await pick(slots);
     if (s < 0) break;
     const ids = G.inventory.map((n, i) => n > 0 && G.items[i] && G.items[i].b === s && (G.items[i].d >> ch.id) & 1 ? i : -1).filter(i => i >= 0);
-    if (!ids.length) { await flash(STR(91)); continue; }
-    const w = itemList(ids, i => `(${G.inventory[i]})`);
-    w.items.push(['', '']);                                   // ligne vide : retirer l'objet porté ❓
+    if (!ids.length) { await notice(STR(91)); continue; }
+    const w = itemList(ids, i => `(${G.inventory[i]})`);   // on ne peut pas déséquiper, seulement remplacer (jeu original)
     const k = await pick(w);
     closeWin(w);
     if (k < 0) continue;
-    const old = ch.equip[s], nu = k < ids.length ? ids[k] : -1;
+    const old = ch.equip[s], nu = ids[k];
     if (old >= 0) G.inventory[old]++;
-    if (nu >= 0) G.inventory[nu]--;
+    G.inventory[nu]--;
     ch.equip[s] = nu;
     recalc(ch);
-    if (nu >= 0) await flash(`${ch.name} ${G.items[nu].name} ${STR(120)}`);
+    await flash(`${ch.name} ${G.items[nu].name} ${STR(120)}`);
   }
   closeWin(slots); closeCharWin();
 }
@@ -1276,7 +1283,7 @@ async function menuMagic() {
   const ch = await pickChar(true);
   if (!ch) return;
   const ids = knownMagic(ch);
-  if (!ids.length) { await flash(STR(94)); closeCharWin(); return; }
+  if (!ids.length) { await notice(STR(94)); closeCharWin(); return; }
   const w = menuWin({ x: 180, y: 130, w: 240, rows: 8, paged: true, items: ids.map(i => [G.magic[i].name, String(G.magic[i].c)]) });
   const k = await pick(w);
   closeWin(w);

@@ -1066,13 +1066,16 @@ function recalc(ch) {                        // 0x42D11A : attaque = force + arm
   ch.dfn = Math.min(ch.def + val(ch.equip[1]) + val(ch.equip[2]) + val(ch.equip[3]), 9999);
 }
 const STR = i => (G.strings && G.strings[i]) || '';
+// Sauvegarde libre depuis le menu (0x46A260) : option « save without event » du projet (bit 17 des réglages système,
+// 0x41BE81), reprise au début de chaque partie (0x41F967) ; la commande 52 l'interdit (p1 = 11) ou l'autorise (p1 = 12)
+function saveAllowed() { return G.flags.f46a260 !== undefined ? !!G.flags.f46a260 : !!(G.rpg.sysFlags & 0x20000); }
 function partyChars() { return G.party.filter(a => a.charIndex !== undefined).map(a => G.chars[a.charIndex]); }
 // Magies connues (0x426CD5) : niveau d'apprentissage entre 1 et le niveau du personnage
 function knownMagic(ch) { const out = []; for (let i = 0; i < 100; i++) if (ch.magic[i] > 0 && ch.magic[i] <= ch.level) out.push(i); return out; }
 
 // ---------- Fenêtres de liste ----------
 const MROW = 21;                             // hauteur d'une ligne (captures : 6 lignes dans 128 px)
-function menuWin(o) { return Object.assign({ sel: 0, page: 0, rows: o.items.length, hidden: new Set() }, o); }
+function menuWin(o) { return Object.assign({ sel: 0, page: 0, rows: o.items.length, hidden: new Set(), disabled: new Set() }, o); }
 function winHeight(w) { return w.h || w.rows * MROW + 4 + (w.paged ? 34 : 0); }
 // Attend un choix dans la fenêtre : renvoie le n° de la ligne, ou -1 (Échap)
 function pick(w) {
@@ -1080,7 +1083,9 @@ function pick(w) {
   return new Promise(res => { G.wait = { menu: w, resolve: res }; }).then(v => v);
 }
 function closeWin(w) { const i = G.wins.indexOf(w); if (i >= 0) G.wins.splice(i, 1); }
-function menuAnswer(v) { const w = G.wait; if (w && w.menu) { G.wait = null; w.resolve(v); } }
+function menuAnswer(v) {                    // une ligne grisée (0x41502B) ne se valide pas
+  const w = G.wait; if (w && w.menu && !(v >= 0 && w.menu.disabled.has(v))) { G.wait = null; w.resolve(v); }
+}
 function menuMove(w, d) {
   const n = w.items.length; if (!n) return;
   if (w.paged && (d === 1 || d === 3)) {     // gauche / droite : page précédente ou suivante
@@ -1116,6 +1121,7 @@ function drawMenuWin(w) {
     if (on) { ui.fillStyle = tr ? 'rgba(255,255,255,0.3)' : '#000'; ui.fillRect(w.x + 2, y, w.w - 4, MROW); }
     if (it === undefined || w.hidden.has(i)) continue;
     const [l, rt] = Array.isArray(it) ? it : [it, ''];
+    if (w.disabled.has(i)) { greyText(l, w.x + 12, y + 2); continue; }
     menuText(l, w.x + 12, y + 2, on);
     if (rt) { ui.textAlign = 'right'; menuText(rt, w.x + w.w - 10, y + 2, on); ui.textAlign = 'left'; }
   }
@@ -1128,6 +1134,10 @@ function drawMenuWin(w) {
       ui.textAlign = 'center'; ui.fillStyle = tr ? '#fff' : '#808080'; ui.font = '14px Arial, sans-serif'; ui.fillText(t, bx + 20, y + 4); ui.font = FONT; ui.textAlign = 'left';
     }
   }
+}
+function greyText(t, x, y) {                // ligne grisée : gris en creux à la Windows 95, gris simple en transparent
+  if (!$('transp').checked) { ui.fillStyle = '#fff'; ui.fillText(t, x + 1, y + 1); ui.fillStyle = '#808080'; ui.fillText(t, x, y); }
+  else { ui.fillStyle = '#808080'; ui.fillText(t, x, y); }
 }
 function menuText(t, x, y, on) {             // texte d'une ligne : blanc sur la barre de sélection
   if (on && !$('transp').checked) { ui.fillStyle = '#fff'; ui.fillText(t, x, y); }
@@ -1437,6 +1447,8 @@ async function menuOrder() {
 // System (0x423709(4)) : Save Game, Load Game, Screen Mode, Version, Exit
 async function menuSystem() {
   const w = menuWin({ x: 80, y: 105, w: 200, items: ['Save Game', 'Load Game', 'Screen Mode', 'Version', 'Exit'] });
+  // 0x427565 : « Save Game » grisé si la sauvegarde libre n'est pas permise, ou pendant un trajet imposé au héros
+  if (!saveAllowed() || G.hero.routeMode !== 0x1c) w.disabled.add(0);
   const k = await pick(w);
   closeWin(w);
   if (k === 0) await saveGame();
@@ -1475,6 +1487,7 @@ async function titleScreen() {
 async function newGame() {
   if (G.picture) await transition(14, true);   // 0x41FB8E : fondu au noir (0x432042(5))
   G.picture = null; G.scr = -1;
+  delete G.flags.f46a260;                    // 0x41F967 : sauvegarde libre selon l'option du projet
   await loadMap(G.rpg.start.map, G.rpg.start.x, G.rpg.start.y);
   cv.focus();
   // 0x41FD03 : au début de la partie, le script de eve00000.dat (page 1) se joue sans événement
@@ -1599,7 +1612,7 @@ function originalSave(b) {
     map, x: lead.x, y: lead.y, face: lead.face,
     party: party.map(id => { const a = actor(id); return { charIndex: id, graphic: a.graphic, speed: a.speed, cls: a.cls }; }),
     chars, inventory, gold, switches, sysTrans, palStore,
-    flags: { zones, w3ee, w3f0, mode }, actors: [],
+    flags: { zones, w3ee, w3f0, mode, f46a260: G.flags.f46a260 }, actors: [],   // 0x46A260 n'est pas dans le fichier : il reste tel quel
   };
 }
 async function applySave(s) {

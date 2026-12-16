@@ -34,7 +34,7 @@ Chaînes en Windows-1252. « ligne » = texte terminé par `\n` (lu par fgets).
 | 12 | → 0x46EBB4 : 3 × u32, **transitions système** ✅ : changement de carte (0x41F21E, 0x41F542), début de combat (0x4343F2), fin de combat (0x434534) ; changées par la commande 50 (Wolf : 5, 12, 14) |
 | 21 | → 0x46A270 : unité de l'or, code `$U` des messages ✅ (Wolf : « K.p. ») |
 | 4 | → 0x46A26C : quantité maximale d'un objet ✅ (Wolf : 99 ; borne de la commande 20) |
-| 4 | → 0x46A268 : bits 0-15 durée d'affichage d'un message, en dixièmes de seconde ✅ (Wolf : 20 = 2 s ; 0x430A9B) ; bit 16 → 0x46A24C : **fenêtres transparentes** ✅ (0x41BE56 ; fond noir transparent bordé de blanc, texte blanc ombré ; sinon fenêtres grises à la Windows 95 ; Wolf : oui, d'après les captures de l'utilisateur), bit 17 → 0x46A25C/60 ⬜ |
+| 4 | → 0x46A268 : bits 0-15 durée d'affichage d'un message, en dixièmes de seconde ✅ (Wolf : 20 = 2 s ; 0x430A9B) ; bit 16 → 0x46A24C : **fenêtres transparentes** ✅ (0x41BE56 ; fond noir transparent bordé de blanc, texte blanc ombré ; sinon fenêtres grises à la Windows 95 ; Wolf : oui, d'après les captures de l'utilisateur), bit 17 → 0x46A25C et 0x46A260 : **sauvegarde libre** (option « save without event » de l'éditeur) ✅ (0x41BE81 ; Wolf : non) |
 | 0x1D28 | 8 personnages × 933 octets → 0x461D60 (voir plus bas) |
 | 200 | → 0x46A2C0 : inventaire de départ, 100 × u16 (nombre de chaque objet) ✅ (copié en 0x4228F2) |
 | 4 | → 0x46A388 : or de départ ✅ (0x42291D) |
@@ -193,7 +193,7 @@ Après l'en-tête (offset 0x88), dans l'ordre ✅ (les 727 fichiers de Wolf se l
 | 47, 48 | véhicules ⬜ (suspendent le script) |
 | 50 | transition système p1 := p2 (0x46EBB4) |
 | 51 | apparence de l'équipe : celle des personnages |
-| 52 | p1 = 11 / 12 : 0x46A260 := 0 / 1 ; sinon 0x4247E5 ⬜ |
+| 52 | p1 = 11 / 12 : sauvegarde libre interdite / permise (0x46A260 := 0 / 1) ✅ ; sinon boîte « Save game » (0x4247E5) |
 | 53 | classe de passage de l'équipe := p1 |
 | 34 | zone de la magie de fuite := p1 (jeu + 0x3F0, 0x43249D) ✅ |
 | 45 | champs magiques (jeu + 0x326, 100 × u16, 0x4322AA) ✅ : p2 = 0 → la zone p1 est retirée, les suivantes remontent ; sinon, si la carte p1 est une zone et n'y est pas, elle est ajoutée à la fin. Wolf n'utilise ni 34 ni 45. |
@@ -355,7 +355,7 @@ Status (0x42539C) : « Level Up » = niveau² × 10 − EXP (« ----- » au nive
 Nombre d'un objet pour les conditions de page (0x41F00D) : inventaire + objets portés par les membres de l'équipe ✅.
 
 **Menu** : touche Échap (0x42EFB6 → drapeau +0xB872, hors combat et sans fenêtre ouverte) ; ouvert par la boucle principale (0x41FDCB → 0x42DBA9). Fenêtre de liste (0x41072B, au style de l'option « fenêtres transparentes ») en (40, 110) : STRINGS 0-4 puis « System » (0x423709(3)) ; « Ordre » est masqué avec un seul personnage ✅. Disposition des fenêtres relevée sur les captures du jeu original : message bref (0x42B2F1) dans la fenêtre de message du bas ; « rien à afficher » (STRINGS 90, 91, 94) dans une fenêtre d'une ligne en (100, 126) qui déborde à droite, effacée au bout de 2 s (observé) ; on ne peut pas déséquiper, seulement remplacer ; choix du personnage (avec « MP x / y » pour Magie), emplacements STRINGS 10-14, listes d'objets de 8 lignes avec « (nombre) », « ( page /pages ) » et boutons << >>, fenêtre Status 477 × 229.
-System (0x423709(4)) : Save Game, Load Game, Screen Mode, Version, Exit.
+System (0x423709(4)) : Save Game, Load Game, Screen Mode, Version, Exit. « Save Game » est grisé (0x41502B) si la sauvegarde libre n'est pas permise (0x46A260 = 0) ou pendant un trajet imposé au héros (+0x62 ≠ 0x1C) (0x427565) ✅. 0x46A260 reprend la valeur de l'option du projet (0x46A25C) au début de chaque partie (0x41F967) ; il n'est pas dans les .sav.
 
 **Écran d'accueil** (0x41FA96) ✅ : `title.bmp` du dossier du jeu, centré, avec sa propre palette (0x434A5C(2)) ; choix « Nouveau / Charger » (0x42DD9B, x = −1 : centré) dont le haut est à 3/4 de l'image (haut + h − h/4, 0x434DFD), ou y = 250 sans image. Nouveau : fondu au noir puis début de partie ; Charger : boîte « Ouvrir » (0x424957), retour à l'accueil si elle est annulée.
 

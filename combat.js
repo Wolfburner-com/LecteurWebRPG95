@@ -113,7 +113,8 @@ async function monsterBlink(m) {                // touché : 4 images de 40 ms, 
   for (let f = 0; f < 4; f++) { m.blink = f; showFrame(); await busyWait(40); }
   m.blink = 0; showFrame();
 }
-async function monsterStep(m, back) {           // 0x42A0F2 : l'ennemi avance puis recule ; durée d'une image ❓
+async function monsterStep(m, back) {           // 0x42A0F2 : l'ennemi avance (bruit zap64.wav) puis recule ; durée d'une image ❓
+  if (!back) SON.se('zap64.wav', 0, 0);
   for (const dy of back ? [34, 28, 18, 7, 0] : [-8, -12, -6, 6, 30]) { m.dy = dy; showFrame(); await busyWait(30); }
 }
 async function monsterVanish(m) {               // 0x427DD3 : le monstre disparaît (effet n° 3 sur son rectangle) ❓ fondu
@@ -137,7 +138,7 @@ const SE_NAMES = ['flamer', 'sword', 'metal', 'sword3', 'arrowhit', 'ropewhip', 
   'banger', 'boom', 'noizehit', 'snarehit', 'powerup', 'electro', 'bomb', 'explos3', 'electrix', 'thunder', 'thunder2', 'monster', 'monster2', 'crunch',
   'magic', 'paku', 'sludge', 'arrrg', 'monster3', 'swordhai', 'glsmash', 'mizu', 'close', 'creak', 'creak2', 'creakdoa', 'doashut3', 'doorshut',
   'footstep', 'footstp3', 'latch', 'obakedoa', 'warpout', 'wibble', 'hitpoint', 'healer', 'refresh1', 'zap64', 'zapper', 'error'];
-function seLog(k) { if (G.battle) G.battle.lastSE = SE_NAMES[k] + '.wav'; }   // bruitage : étape 5
+function seLog(k) { if (G.battle) G.battle.lastSE = SE_NAMES[k] + '.wav'; SON.se(SE_NAMES[k] + '.wav', 0, 0); }   // 0x42A720 : sans réglages
 // Une animation (jeu + 0x4FA + n × 100) : 10 couches pour 24 ≤ n < 48, sinon 1 ; 100 ms par image (1 ms pour le coup
 // d'arme, n° 99) ; durée minimale 10 images si une couche part au hasard, sinon 3 ; effet d'écran quand elle vise l'équipe
 function animRecord(n) {
@@ -232,10 +233,11 @@ async function playAnim(n, target, actor) {
 }
 
 // ---------- Coups ----------
-// Dégâts (0x427976) : bruit punch.wav (étape 5) ; l'équipe : tremblement ; un monstre : clignote ; message ; PV ;
+// Dégâts (0x427976) : bruit punch.wav ; l'équipe : tremblement ; un monstre : clignote ; message ; PV ;
 // à 0 PV, inconscient (équipe) ou battu (monstre : EXP, or, peut-être un objet, puis il disparaît)
 async function damage(C, dmg) {
   const b = G.battle;
+  SON.se('punch.wav', 0, 0);
   if (C.isMon) await monsterBlink(C); else await screenEffect(2, G.pal);
   dmg = Math.min(dmg, C.hp);
   await bmsg(`${C.name} ${dmg} ${STR(C.isMon ? 87 : 86)}`, 0.5);
@@ -579,7 +581,7 @@ async function battleTurn(b) {
 
 // ---------- Victoire et montée de niveau ----------
 async function victory(b) {
-  log('musique n° 9 <i>(étape 5)</i>');
+  SON.sys(G.sysMusic, 9, 0);                                  // musique de victoire (0x42CD1B)
   const chars = partyChars(), alive = chars.filter(c => c.hp > 0);
   let text = b.gold > 0 ? `+${b.gold} ${G.rpg.goldUnit} !\n` : '';
   if (b.exp > 0) text += alive.length === 1 ? `${alive[0].name} got ${b.exp} pts. of EXP!`
@@ -607,7 +609,7 @@ async function levelUp(exp) {
     let L = 1; while (L < 100 && 10 * L * L <= c.exp) L++;
     const oldL = c.level;
     if (L <= oldL) continue;
-    log('musique n° 10 <i>(étape 5)</i>');
+    SON.sys(G.sysMusic, 10, 0);                               // musique de montée de niveau (0x42D588)
     const raw = G.rpg.characters[c.id].raw, old = { ...c };
     for (const [f, off] of [['pw', 0x43], ['def', 0xa7], ['int', 0x10b], ['speed', 0x16f], ['luck', 0x1d3]])
       c[f] = Math.max(0, Math.min(9999, c[f] + raw[off + L] - raw[off + oldL]));
@@ -635,7 +637,11 @@ async function startBattle(group, noEscape) {
     fled: 0, auto: false, cur: -1, acts: [], result: null, saved: G.chars.map(c => [c.atk, c.dfn, c.speed]) };
   G.menuOpen = true;                                          // le moteur de la carte s'arrête
   G.keys.clear(); G.tapped.clear();
-  log(`<b>Combat</b> : groupe ${group + 1} (musiques n° 7 et 8 <i>(étape 5)</i>)`);
+  log(`<b>Combat</b> : groupe ${group + 1}`);
+  // 0x43437D : la musique en cours est mise de côté et arrêtée ; bruitage système n° 7, puis musique de combat n° 8
+  SON.save(); SON.stop();
+  SON.sys(G.sysMusic, 7, 1);
+  SON.sys(G.sysMusic, 8, 0);
   let status = null;
   try {
     await screenEffect(1, [200, 200, 200, 0]);                // éclair blanc (0x419A79)
@@ -660,9 +666,11 @@ async function startBattle(group, noEscape) {
   G.msg = null; G.wins = []; if (G.wait && G.wait.menu) G.wait = null;
   try {
     await transition(b.fled === 2 ? 13 : G.sysTrans[2], true);
+    SON.stop();                                               // 0x43455C
     b.show = false; G.battle = null;
     for (const c of G.chars) if (c.hp <= 0) { c.hp = 0; c.state = 0; }
     if (b.result === 'defeat') { G.defeat = true; return; }
+    SON.restore(false);                                       // 0x4345B9 : la musique d'avant le combat reprend
     if (b.fled === 2) { await zoneJump(b.jump); return; }
     G.scr = 0;
     await transition(G.sysTrans[1], false, screenShotBlack());   // 0x418050 : la carte réapparaît
@@ -677,6 +685,7 @@ async function afterDefeat() {
   G.defeat = false;
   const d = await eventData(99999);
   if (d) await runScript(d, 0, null, 'défaite (eve99999)');
+  if (!G.over && G.map) SON.sys(G.sysMusic, G.map.music, 0);   // 0x420746 : la partie continue, musique de la carte
   if (!G.over && G.scr !== 0) { G.scr = 0; await transition(G.sysTrans[1], false, screenShotBlack()); }
 }
 

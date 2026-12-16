@@ -46,6 +46,7 @@
     <label class="chk">Carte <select id="mapSel" disabled></select></label>
     <label class="chk" title="Option du projet (réglages système du .RPG, bit 16 → 0x46A24C) : fenêtres noires transparentes, ou grises à la Windows 95"><input type="checkbox" id="transp"> Fenêtres transparentes</label>
     <label class="chk" title="Effets de couleur des sorts sur l'écran de combat, comme en 256 couleurs sous Windows 95. Décoché : comme le jeu original sous Windows 11, où ils ne se voient pas."><input type="checkbox" id="pal256" checked> Couleurs 256 (Win95)</label>
+    <label class="chk" title="Volume de la musique et des bruitages (le son démarre au premier clic ou à la première touche)">🔊 <input type="range" id="volume" min="0" max="100" value="80" style="width:70px;vertical-align:middle"></label>
     <label class="chk" title="Un clic sur la carte y place le héros"><input type="checkbox" id="clickTp"> Clic = téléporter</label>
   </header>
   <main id="view">
@@ -65,6 +66,7 @@
 
 <script src="rpg95.js"></script>
 <script src="combat.js"></script>
+<script src="son.js"></script>
 <script>
 "use strict";
 // ============================================================================
@@ -137,6 +139,9 @@ async function openFolder(list) {
   rpg.characters.forEach((c, i) => { if (c.inParty) { partyIdx.push(i); partyMask |= 1 << i; } });
   for (const i of partyIdx) { const a = newActor(); a.graphic = rpg.characters[i].graphic; a.charIndex = i; party.push(a); }
   if (!party.length) { const a = newActor(); party.push(a); }
+  // Son (étape 5) : fichiers cherchés par leur nom dans le dossier du jeu ; liste des musiques système du .RPG (0x46EB0C)
+  SON.stopMusic(); SON.music = { name: null }; SON.setFolder(k => folder.get(k));
+  const sysMusic = rpg.music.map(m => ({ file: baseName(m.file), a: m.a, b: m.b }));
   G = {
     rpg, folder, chara, sheets: {}, eventData: new Map(),
     party, hero: party[0], partyMask,
@@ -148,6 +153,7 @@ async function openFolder(list) {
     charaPal, basePal: charaPal, palIdx: new Map(),    // palette de base de l'écran, couleur → n° d'entrée   // teinte de la palette (+0x400, +0x800), fondu en cours
     map: null, actors: [], hist: new Array(8).fill(-1),
     strings, items, magic, chars: [], wins: [], menuReq: false, menuOpen: false,
+    sysMusic,
     monsters, eparty, monPicBuf, monPics, battle: null, defeat: false, encCount: 0, encZone: -1, zoneMap: null,
     acc: 0, last: performance.now(), keys: new Set(), tapped: new Set(),
   };
@@ -582,7 +588,7 @@ async function execCommand(c, run, next) {
       await revealMap();                                      // 0x41F4B3 : la nouvelle carte apparaît aussitôt
       run.ev = null;                                          // 0x42FE26 : l'événement n'existe plus sur la nouvelle carte
       return 0;
-    case 6: log(`musique : ${escapeHtml(baseName(str(c.p1)))} <i>(étape 5)</i>`); return 0;
+    case 6: SON.play(baseName(str(c.p1)), c.p2, c.p3, false); return 0;   // musique (0x4326A2 → 0x42F898)
     case 10:                                                  // or (0x432619), borné à 100 000 000
       G.gold = changeValue(G.gold, c.p1, c.p2, c.p3, 0, 100000000); G.refresh = true; return 0;
     case 13:                                                  // attente en dixièmes de seconde (0x428135)
@@ -597,7 +603,10 @@ async function execCommand(c, run, next) {
       G.inventory[k] = changeValue(s16(G.inventory[k] || 0), s16(c.p1), s16(c.p2), c.p3 & 1, 0, G.rpg.itemMax);
       G.refresh = true; return 0;
     }
-    case 21: log(`bruitage : ${escapeHtml(baseName(str(c.p1)))} <i>(étape 5)</i>`); return 0;
+    case 21: SON.se(baseName(str(c.p1)), c.p2, c.p3); return 0;            // bruitage (0x432763 → 0x430C07)
+    case 32: if (G.map) SON.sys(G.sysMusic, G.map.music, 0); return 0;     // musique de la carte (0x43273C → 0x4209F7)
+    case 49:                                                  // musique système n° (p3 >> 8) & 0xFF := texte p1, réglages p2, p3 (0x4326BD)
+      G.sysMusic[(c.p3 >>> 8) & 0xff] = { file: baseName(str(c.p1)), a: c.p2, b: c.p3 }; return 0;
     case 26: await cmdPicture(c, run); return 0;
     case 27: unsupported(c, 'auberge'); return 0;
     case 28: unsupported(c, 'magasin'); return 0;
@@ -1436,7 +1445,7 @@ async function zoneMagic(type, zone) {
 }
 // Le saut (0x434828) : bruit wibble.wav (étape 5), puis téléportation avec la transition n° 13 (mosaïque) à la place de celle du projet
 async function zoneJump(z) {
-  log('bruitage : wibble.wav <i>(étape 5)</i>');
+  SON.se('wibble.wav', 0, 0);
   const keep = G.sysTrans[0];
   G.sysTrans[0] = 13;
   try {
@@ -1487,6 +1496,7 @@ async function menuSystem() {
 // Écran d'accueil (0x41FA96) : title.bmp du dossier du jeu, centré, avec sa propre palette (0x434A5C(2)) ;
 // choix « Nouveau / Charger » centré, en haut à 3/4 de l'image (0x434DFD), ou en y = 250 sans image.
 async function titleScreen() {
+  SON.stopMusic(); SON.music = { name: null };
   G.map = null; G.scr = -1; G.picture = null;
   let y = 250;
   const f = G.folder.get('title.bmp');
@@ -1511,6 +1521,7 @@ async function newGame() {
   G.picture = null; G.scr = -1;
   delete G.flags.f46a260;                    // 0x41F967 : sauvegarde libre selon l'option du projet
   await loadMap(G.rpg.start.map, G.rpg.start.x, G.rpg.start.y);
+  SON.sys(G.sysMusic, G.map.music, 0);       // 0x41FD0B : musique système de la carte de départ
   cv.focus();
   // 0x41FD03 : au début de la partie, le script de eve00000.dat (page 1) se joue sans événement
   const start = await eventData(0);
@@ -1532,6 +1543,7 @@ function saveData() {
     chars: G.chars.map(c => Object.assign({}, c, { magic: [...c.magic], res: [...c.res] })),
     inventory: G.inventory.slice(), gold: G.gold, switches: [...G.switches],
     sysTrans: G.sysTrans.slice(), palStore: G.palStore.slice(), flags: G.flags,
+    sysMusic: G.sysMusic.map(m => ({ ...m })), music: SON.music,
     actors: G.actors.map(a => ({ eventId: a.eventId, x: a.x, y: a.y, face: a.face, graphic: a.graphic, move: a.move, cooldown: a.cooldown })),
   };
 }
@@ -1621,7 +1633,15 @@ function originalSave(b) {
   const inventory = []; for (let k = 0; k < 100; k++) inventory.push(v.getUint16(p + k * 2, true)); p += 200;
   const gold = i32();
   const switches = []; for (let k = 0; k < 1024; k++) if (b[p + (k >> 3)] >> (k & 7) & 1) switches.push(k); p += 128;
-  for (let k = 0; k < 13; k++) { p += 12; while (p < b.length && b[p] !== 10) p++; p++; }   // 0x46EB0C, 0x46EB9C : musiques et bruitages (étape 5)
+  // 0x46EB0C : 12 musiques et bruitages système, puis 0x46EB9C : la musique en cours ; 12 octets (pointeur, a, b),
+  // puis le nom du fichier jusqu'au saut de ligne
+  const sysMusic = [];
+  for (let k = 0; k < 13; k++) {
+    const a = v.getUint32(p + 4, true), bb = v.getUint32(p + 8, true); p += 12;
+    const q = p; while (p < b.length && b[p] !== 10) p++;
+    sysMusic.push({ file: baseName(RPG95.cstr(b.subarray(q, p)).replace(/\r$/, '')), a, b: bb }); p++;
+  }
+  const music = sysMusic.pop();
   const sysTrans = [i32(), i32(), i32()];           // 0x46EBB4
   const palStore = [...b.subarray(p, p + 4)]; p += 4 + 0x400;   // teinte (commande 29), puis la palette, recalculée
   const zones = []; for (let k = 0; k < 100; k++) { const z = v.getInt16(p + k * 2, true); if (z > 0) zones.push(z); }
@@ -1633,7 +1653,7 @@ function originalSave(b) {
   return {
     map, x: lead.x, y: lead.y, face: lead.face,
     party: party.map(id => { const a = actor(id); return { charIndex: id, graphic: a.graphic, speed: a.speed, cls: a.cls }; }),
-    chars, inventory, gold, switches, sysTrans, palStore,
+    chars, inventory, gold, switches, sysTrans, palStore, sysMusic, music: { name: music.file, a: music.a, b: music.b },
     flags: { zones, w3ee, w3f0, mode, f46a260: G.flags.f46a260 }, actors: [],   // 0x46A260 n'est pas dans le fichier : il reste tel quel
   };
 }
@@ -1648,7 +1668,9 @@ async function applySave(s) {
   G.hero = G.party[0];
   G.partyMask = G.party.reduce((m, a) => a.charIndex !== undefined ? m | (1 << a.charIndex) : m, 0);
   restoreMapPalette();
+  if (s.sysMusic) G.sysMusic = s.sysMusic.map(m => ({ ...m }));
   await loadMap(s.map, s.x, s.y);
+  if (s.music) SON.play(s.music.name, s.music.a, s.music.b, true);   // 0x41FCBF : la musique de la sauvegarde reprend
   for (const a of G.party) { a.face = a.faceNext = a.drawDir = s.face; }
   for (const o of s.actors) {
     const a = G.actors.find(e => e.eventId === o.eventId);
@@ -1871,6 +1893,7 @@ cv.addEventListener('contextmenu', e => {   // clic droit : comme Échap (ouvre 
   else if (G.map && !G.script && !G.wait && !G.menuOpen) G.menuReq = true;
 });
 $('mapSel').addEventListener('change', e => { G.picture = null; G.scr = 0; loadMap(+e.target.value, G.hero.x, G.hero.y).then(() => cv.focus()); });
+$('volume').addEventListener('input', e => SON.setVolume(e.target.value / 100));
 $('dir').addEventListener('change', e => { if (e.target.files.length) openFolder(e.target.files); });
 $('view').addEventListener('dragover', e => e.preventDefault());
 $('view').addEventListener('drop', async e => { e.preventDefault(); const f = await RPG95.filesFromDrop(e); if (f.length) openFolder(f); });

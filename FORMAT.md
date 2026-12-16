@@ -30,7 +30,7 @@ Chaînes en Windows-1252. « ligne » = texte terminé par `\n` (lu par fgets).
 |---|---|
 | 30 | titre, "RPG Maker 95" |
 | 5 | version, "1.23" |
-| N × (4 + 4 + ligne) | musiques système : N = 12 si version ≥ 0.96, sinon 11. Deux u32 (défaut 0x000A0032 et 0xA0 : volume/pan ? ❓) puis le nom du fichier (parfois un chemin absolu `C:\RPG95\Wolf\x.mid` : ne garder que le nom) |
+| N × (4 + 4 + ligne) | musiques et bruitages système (→ 0x46EB0C) : N = 12 si version ≥ 0.96, sinon 11. Deux u32 a, b (réglages, voir « Son ») puis le nom du fichier ; rôles ✅ : 0 à 6 musiques des cartes (n° dans l'en-tête +0x4A ; Wolf : toutes 0, « No Music »), 7 bruitage du début de combat, 8 musique de combat, 9 victoire, 10 montée de niveau, 11 auberge ; nom (parfois un chemin absolu `C:\RPG95\Wolf\x.mid` : ne garder que le nom) |
 | 12 | → 0x46EBB4 : 3 × u32, **transitions système** ✅ : changement de carte (0x41F21E, 0x41F542), début de combat (0x4343F2), fin de combat (0x434534) ; changées par la commande 50 (Wolf : 5, 12, 14) |
 | 21 | → 0x46A270 : unité de l'or, code `$U` des messages ✅ (Wolf : « K.p. ») |
 | 4 | → 0x46A26C : quantité maximale d'un objet ✅ (Wolf : 99 ; borne de la commande 20) |
@@ -69,6 +69,7 @@ En-tête de 0x51 octets :
 | 0x25 | u16 largeur ✅ |
 | 0x27 | u16 hauteur ✅ |
 | 0x29… | ⬜ (dans les zones : rectangle sur la carte parente ❓) |
+| 0x4A | u32 n° de la musique système de la carte (0x4209F7) ✅ |
 
 **Couche 1 (tuiles)** : on lit des u16 jusqu'à remplir largeur × hauteur cases.
 `tuile = v & 0x3FF`, répétée `(v >> 10) + 1` fois.
@@ -168,7 +169,7 @@ Après l'en-tête (offset 0x88), dans l'ordre ✅ (les 727 fichiers de Wolf se l
 | 3 | fin de bloc (rien) |
 | 4 | combat contre un groupe tiré entre p1 et p2 (0x434332) ⬜ |
 | 5 | téléportation (0x41F179) : carte p1, case p2, p3 |
-| 6 | musique, fichier = texte p1 (0x42F898) ⬜ |
+| 6 | musique, fichier = texte p1, réglages p2, p3 (0x4326A2 → 0x42F898), voir « Son » ✅ |
 | 10 | or : tirage ajouté (p3 ≠ 0) ou affecté, borné à 0..100 000 000 ; revoit les pages (0x46DBA4) |
 | 11 | caractéristique d'un membre (p3 >> 1 = membre, 0 = tous) ⬜ |
 | 12 | étiquette : y arriver en fin de branche rend -1 |
@@ -176,7 +177,9 @@ Après l'en-tête (offset 0x88), dans l'ordre ✅ (les 727 fichiers de Wolf se l
 | 15 | interrupteur p1 := p2 (s'il change ; revoit les pages) |
 | 16, 17 | PV, PM des membres ⬜ |
 | 20 | objet p3 >> 1 : tirage entre p1 et p2 (u16) ajouté (p3 bit 0) ou affecté, borné à 0..0x46A26C ; revoit les pages |
-| 21 | bruitage, fichier = texte p1 (0x430C07) ⬜ |
+| 21 | bruitage, fichier = texte p1, réglages p2, p3 (0x430C07), voir « Son » ✅ |
+| 32 | musique système de la carte en cours (en-tête +0x4A, 0x43273C → 0x4209F7) ✅ |
+| 49 | musique système n° (p3 >> 8) & 0xFF := texte p1, réglages p2, p3 (0x4326BD) ✅ |
 | 26 | image (0x430EC0), fichier = texte p1. p2 : bit 0 ramenée à l'écran (forcé si plus grande que 640 × 480), bit 1 garde les proportions et transparence, bit 2 écran noir dessous, bits 4-7 position (colonne = n % 3, ligne = n / 3 : bord + 20, centre, autre bord − 20 ; 0x430DA3, hauteur 0x430E28 ❓), bits 16+ effet ⬜ |
 | 27 | auberge (texte p1 : répliques) ⬜ |
 | 28 | magasin ⬜ |
@@ -197,7 +200,7 @@ Après l'en-tête (offset 0x88), dans l'ordre ✅ (les 727 fichiers de Wolf se l
 | 53 | classe de passage de l'équipe := p1 |
 | 34 | zone de la magie de fuite := p1 (jeu + 0x3F0, 0x43249D) ✅ |
 | 45 | champs magiques (jeu + 0x326, 100 × u16, 0x4322AA) ✅ : p2 = 0 → la zone p1 est retirée, les suivantes remontent ; sinon, si la carte p1 est une zone et n'y est pas, elle est ajoutée à la fin. Wolf n'utilise ni 34 ni 45. |
-| 14, 18, 19, 22, 23, 24, 49, 54 | ⬜ (cas lus dans `0x4323BA`, rôle à confirmer ; 54 appelle 0x435B9B puis continue dans le cas 34) |
+| 14, 18, 19, 22, 23, 24, 54 | ⬜ (cas lus dans `0x4323BA`, rôle à confirmer ; 54 appelle 0x435B9B puis continue dans le cas 34) |
 
 **Codes `$` des messages** (0x43051B) : `$$` dollar, `$0` nom du chef d'équipe, `$1`…`$8` nom du personnage, `$G` or, `$U` unité de l'or, `$R` retour à la ligne, `$Wnn` attente de nn dixièmes de seconde (0 = touche), `$Sn` et `$N` mots japonais selon la taille de l'équipe ; tout autre code est supprimé.
 
@@ -377,8 +380,8 @@ Fichier .sav de l'original (0x424576) ✅, vérifié sur une sauvegarde de Wolf 
 | 200 | [jeu + 0x10DFE] | inventaire (100 × u16) |
 | 4 | jeu + 0x11176 | or |
 | 128 | 0x46DBA8 | interrupteurs (bit n & 7 de l'octet n >> 3) |
-| 12 × (12 + ligne) | 0x46EB0C | 12 blocs de 12 octets, chacun suivi d'un nom de fichier et d'un saut de ligne : musiques et bruitages système (« No Music », NOSOUND.WAV, wbattla1.mid…) ⬜ |
-| 12 + ligne | 0x46EB9C | idem : musique en cours (Wolf : Happytown.mid) ⬜ |
+| 12 × (12 + ligne) | 0x46EB0C | 12 blocs de 12 octets (pointeur, a, b), chacun suivi d'un nom de fichier et d'un saut de ligne : musiques et bruitages système (« No Music », NOSOUND.WAV, wbattla1.mid…) ✅ |
+| 12 + ligne | 0x46EB9C | idem : musique en cours (Wolf : Happytown.mid) ✅, rejouée au chargement |
 | 12 | 0x46EBB4 | transitions système |
 | 4 | [0x46EBC8] + 0x800 | teinte de l'écran (commande 29) |
 | 0x400 | palette | 256 couleurs de l'écran |
@@ -490,3 +493,28 @@ Le lecteur écrit son propre format (JSON « lecteur-web-rpg95 », extension .sa
 
 - InstallShield 3 : `_SETUP.1` et `_SETUP.LIB` sont des archives `13 5D 65 8C`, compressées en PKWARE DCL implode (`tools/blast.py`, `tools/is3x.py`).
 - La vraie configuration (dossiers de destination) se trouve dans `SETUP.INI`, à l'intérieur de `_SETUP.LIB`.
+
+
+## Son (étape 5)
+
+**Fichiers** ✅ : tout son est cherché par son seul nom dans le dossier de l'exe (0x434890 : dossier du module + ce qui suit le dernier `\`). Les bruitages de combat (0x42A720, « %s\SYS\SE\%s ») reviennent au même. Noms insensibles à la casse.
+
+**Musique** (0x42F898, nom, réglages, forcer) ✅ :
+- rien si c'est déjà la musique en cours (sauf « forcer ») ; le nom « 演奏停止 » (0x464CC4) arrête la musique ;
+- sinon la musique s'arrête (0x42F860 : « stop all », « close all », et le WAV de musique) puis : `.mid` → MCI « open "%s" type sequencer alias MUSIC », « play MUSIC from 0 notify » (0x435977) ; à la fin du morceau, la notification relance « play MUSIC from 0 notify » (0x42FAF5) : **la musique boucle** ; `.wav` → DirectSound en boucle (0x42F7A5) ; autre nom (« No Music ») → piste de CD n° atoi(nom + 8), sans effet sans CD : la musique est arrêtée ;
+- si elle a démarré, réglages appliqués et gardés (0x46EBA0, 0x46EBA4), et le nom devient la musique en cours (0x46EB9C, enregistrée dans les .sav).
+
+**Réglages** (a = p2, b = p3, 0x42F6FC, 0x42F780) ✅ : a = volume << 16 | panoramique (défaut 0x000A0032 ; Wolf utilise des volumes de 0 à 80, panoramique 50 = centre). b bits 0-1 : 1 = son WAV : volume DirectSound −40 × volume (centièmes de dB), panoramique (pan − 50) × 20 ; 2 = MIDI : volume du mixeur de Windows (100 − volume) % en linéaire, gauche et droite selon le panoramique (0x4153B2, ❓ ce réglage du mixeur n'existe plus sur les Windows récents). b >> 16 : fréquence de lecture du WAV = valeur × 70 Hz (0 = d'origine ; Wolf : 0x50 et 0x104 pour Psycho.wav). b bit 2 : un bruitage coupe les autres.
+
+**Bruitages** (0x430C07) ✅ : trois canaux DirectSound (jeu + 0x3046 à 0x304E) ; bit 2 de b → les trois sont coupés ; sinon le premier canal libre, et si aucun ne l'est, le premier est remplacé. Sans réglages (bruitages des combats, 0x42A720) : volume plein, centre, fréquence d'origine.
+
+**Musiques système** (0x4209F7, n°, une fois) ✅ : entrée n° de la liste 0x46EB0C. « Une fois » = 0 → comme la commande 6. « Une fois » = 1 → un `.mid` est joué directement (0x42F815) sans devenir la musique en cours, un autre fichier comme un bruitage.
+
+**Quand** ✅ :
+- début de partie : musique système de la carte de départ (0x41FD0B) ; commande 32 : celle de la carte en cours ; les téléportations ne changent pas la musique ;
+- combat (0x434332) : musique en cours mise de côté (0x4358B7), arrêt, bruitage système n° 7 (une fois), musique n° 8 ; victoire : n° 9 ; montée de niveau : n° 10 ; fin : arrêt après la transition (0x43455C) puis reprise de la musique mise de côté (0x435923) ; après la défaite, si la partie continue : musique de la carte (0x420746) ;
+- auberge (commande 27, 0x431583) : mise de côté, arrêt, n° 11 une fois, reprise ⬜ (auberge pas encore reprise) ;
+- chargement d'une partie : la musique en cours de la sauvegarde, forcée (0x41FCBF) ;
+- bruitages : `punch.wav` aux dégâts (0x427976), `zap64.wav` quand un monstre avance (0x42A0F2), bruitage de l'animation (voir « Animations »), `wibble.wav` aux téléportations magiques (0x434828).
+
+**Dans le lecteur** (`son.js`) : tout ce qui précède, avec Web Audio. Le MIDI est joué par un synthétiseur General MIDI intégré (oscillateurs, une recette par famille d'instruments, percussions synthétisées) : le timbre diffère de celui de Windows (« Microsoft GS Wavetable Synth ») ❓.

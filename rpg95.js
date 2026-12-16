@@ -53,6 +53,7 @@ const RPG95 = (() => {
       // suivante +0x2D (0x41F584)
       m.enc = []; for (let k = 0; k < 10; k++) m.enc.push(hv.getUint16(0x3d + 2 * k, true));
       m.child = hv.getUint16(0x2f, true); m.next = hv.getUint16(0x2d, true);
+      m.music = hv.getUint32(0x4a, true);   // n° de la musique système de la carte (0x4209F7, au chargement)
       if (m.type === 2) {
         m.rx = hv.getUint32(0x1d, true); m.ry = hv.getUint32(0x21, true); m.rw = hv.getUint16(0x25, true); m.rh = hv.getUint16(0x27, true);                              // zone : carte mère et case d'arrivée (0x43475F : +0x29, +0x35, +0x39)
         m.parent = hv.getUint32(0x29, true); m.zx = hv.getUint32(0x35, true); m.zy = hv.getUint32(0x39, true);

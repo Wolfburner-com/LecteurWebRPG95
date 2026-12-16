@@ -298,6 +298,30 @@ Le jeu affiche en 256 couleurs. La palette de l'écran est celle de **CHARA.BMP*
 Autres appels : 0x432042 (palette vers le noir, utilisé au retour à la carte depuis l'état 2 / -2), 0x431818 (retour à 100 % en fondu après l'auberge), 0x42CA01 (éclair rouge en combat).
 - **Touche d'action** (Entrée, Espace) : 0x421279, voir « Scripts ».
 
+## Données du menu et des combats (étape 3, en cours)
+
+Fichiers du dossier du jeu, chargés au démarrage :
+
+| Fichier | Contenu | Lu par |
+|---|---|---|
+| STRINGS.DAT | 150 lignes de texte (fgets 256) → table 0x46A38C ; défauts japonais en 0x461E7C si absent ✅ | 0x41C420 |
+| ITEM.DAT | 100 objets × 28 octets → [jeu + 0x325E] ✅ | 0x42E560 |
+| MAGIC.DAT | 100 magies × 28 octets → [jeu + 0x3262] ✅ | 0x42E560 |
+| CHARA.DAT | 100 monstres × 0xB8 octets → jeu + 0xB8FA ✅ (contenu ⬜) | 0x42E560 |
+| EPARTY.DAT, MONSTPIC.DAT | groupes de monstres, images des monstres ⬜ | |
+
+**STRINGS.DAT** (Wolf, en français) : 0-4 rubriques du menu (Objets, Magie, Equipement, Status, Ordre), 5-7 commandes de combat (Attaque, Fuite, Auto Battle), 10-14 emplacements d'équipement (Arme, Armure, Bouclier, Tête, Accessoire), 20-26 états (Normal, Empoisonné, Paralysé, Muet, Confus, Endormi, Inconscient), puis les phrases des combats. Les lignes « 未使用 » sont inutilisées.
+
+**Objet** (28 octets) : u16 prix, u16 type, u16 valeur, u16 masque des personnages qui peuvent s'équiper (bit n = personnage n), nom (20 octets) ✅ pour la forme ; sens des types déduit des noms de Wolf ❓ : 0 arme (valeur = attaque), 1 armure, 2 bouclier, 3 casque, 4 accessoire (valeur = défense), 5 objet de quête, 6 soin des PV (100 à 800), 7 soin des PM ?, 8 antidote, 9 à 17 autres soins et bonus, ≥ 24 parchemins (lancent une magie ?).
+
+**Magie** (28 octets) : u16 type (0 attaque sur un ennemi, 1 sur tous, 2 à 10 états, 11 soin d'un allié, 12 de tous, 13 à 21 autres ❓), u16 ?, u16 coût en PM, u16 puissance, nom (20 octets).
+
+**Personnage** (933 octets dans le .RPG) : +0 image, +4 dans l'équipe, +8 nom, +28 u32 niveau de départ ❓ (1), +32 u32 PV (70), +36 PM (30), puis 6 × u32 (7, 8, 4, 23, 19, 8 : caractéristiques ❓), +68… cinq tables d'environ 100 octets croissants (progression par niveau ❓), +568 tableau de 5 × 7 u32 ⬜, +732 équipement de départ ❓ (FF = rien), +833 100 octets à 100 (résistances en % ❓).
+
+**Menu** : touche Échap (0x42EFB6 → drapeau +0xB872, hors combat et sans fenêtre ouverte) ; ouvert par la boucle principale (0x41FDCB → 0x42DBA9). C'est une fenêtre de 5 rubriques (STRINGS 0-4) en (40, 110), largeur selon le texte le plus long ; « Ordre » grisé avec un seul personnage.
+
+**Sauvegarde** : pas dans le menu. La commande 52 avec p1 ∉ {11, 12} ouvre la boîte « Save game » de Windows (0x432F43 → 0x4247E5, fichiers `*.sav`) ; Wolf a 8 points de sauvegarde (p1 = 0). Le chargement se fait au démarrage (0x41FC50 → 0x424957, « This is an old save game » si la version diffère) ⬜.
+
 ## Installeur (pour mémoire)
 
 - InstallShield 3 : `_SETUP.1` et `_SETUP.LIB` sont des archives `13 5D 65 8C`, compressées en PKWARE DCL implode (`tools/blast.py`, `tools/is3x.py`).

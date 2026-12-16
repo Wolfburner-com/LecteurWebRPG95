@@ -1061,7 +1061,7 @@ function menuWin(o) { return Object.assign({ sel: 0, page: 0, rows: o.items.leng
 function winHeight(w) { return w.h || w.rows * MROW + 4 + (w.paged ? 34 : 0); }
 // Attend un choix dans la fenêtre : renvoie le n° de la ligne, ou -1 (Échap)
 function pick(w) {
-  G.wins.push(w);
+  if (!G.wins.includes(w)) G.wins.push(w);   // une fenêtre reprise après un sous-menu n'est pas ajoutée une 2e fois
   return new Promise(res => { G.wait = { menu: w, resolve: res }; }).then(v => v);
 }
 function closeWin(w) { const i = G.wins.indexOf(w); if (i >= 0) G.wins.splice(i, 1); }
@@ -1128,6 +1128,16 @@ async function flash(text, sec = 0.5) {
 // ---------- Menu principal (0x42DBA9) ----------
 async function openMenu() {
   G.menuOpen = true;
+  try { await menuMain(); }
+  catch (e) { console.error(e); log('<b>Erreur dans le menu</b>', String(e && e.stack || e)); }
+  finally {                              // quoi qu'il arrive, le menu se referme entièrement
+    G.wins = []; G.charWin = null; G.msg = null;
+    if (G.wait && G.wait.menu) G.wait = null;
+    G.menuOpen = false;
+    G.refresh = true;
+  }
+}
+async function menuMain() {
   const chars = partyChars();
   // 0x423709(3) : rubriques 0-4 de STRINGS.DAT, puis « System » ; « Ordre » est masqué s'il n'y a qu'un personnage
   const main = menuWin({ x: 40, y: 110, w: 460, items: [STR(0), STR(1), STR(2), STR(3), STR(4), 'System'] });
@@ -1142,9 +1152,6 @@ async function openMenu() {
     else if (k === 4) await menuOrder();
     else if (k === 5 && await menuSystem()) break;
   }
-  closeWin(main);
-  G.menuOpen = false;
-  G.refresh = true;
 }
 // Choix d'un personnage de l'équipe (0x423709(0)) ; Magie ajoute « MP x / y »
 async function pickChar(withMp) {
@@ -1513,6 +1520,7 @@ $('dir').addEventListener('change', e => { if (e.target.files.length) openFolder
 $('view').addEventListener('dragover', e => e.preventDefault());
 $('view').addEventListener('drop', async e => { e.preventDefault(); const f = await RPG95.filesFromDrop(e); if (f.length) openFolder(f); });
 window.addEventListener('resize', fitCanvas);
+document.addEventListener('fullscreenchange', () => { fitCanvas(); cv.focus(); });
 fitCanvas();
 requestAnimationFrame(frame);
 </script>

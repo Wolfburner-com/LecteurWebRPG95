@@ -78,7 +78,7 @@ const SCREEN_W = 640, SCREEN_H = 480;
 const HERO_COL = 9, HERO_ROW = 6;    // place du héros à l'écran (0x41F274)
 
 const $ = id => document.getElementById(id);
-const cv = $('cv'), ctx = cv.getContext('2d');
+const cv = $('cv'), ctx = cv.getContext('2d', { willReadFrequently: true });   // dessin en mémoire : la palette relit les pixels
 let G = null;                        // partie en cours
 
 function newActor() {               // constructeur 0x41C72C
@@ -130,6 +130,7 @@ async function openFolder(list) {
     script: null, wait: null, msg: null, choice: null, picture: null, refresh: false, over: false,
     scr: -1,                           // 0x2FFA : -1 début (noir), -2 début avec image, 0 carte, 1 image sur la carte, 2 image sur noir, 3 noir (carte à révéler)
     trans: null, sysTrans: rpg.sysTrans.slice(), flags: {},
+    pal: [100, 100, 100, 0], palStore: [100, 100, 100, 0], palMix: null,   // teinte de la palette (+0x400, +0x800), fondu en cours
     map: null, actors: [], hist: new Array(8).fill(-1),
     acc: 0, last: performance.now(), keys: new Set(), tapped: new Set(),
   };
@@ -609,6 +610,10 @@ async function execCommand(c, run, next) {
     case 16: case 17: unsupported(c, c.op === 16 ? 'PV' : 'PM'); return 0;
     case 23: unsupported(c, 'magie'); return 0;
     case 24: unsupported(c, 'soins'); return 0;
+    case 29:                                                  // effet d'écran (0x4320CB)
+      closeMessage();
+      await screenEffect(G.scr === 3 ? 4 : c.p1, [c.p2 & 255, (c.p2 >> 8) & 255, (c.p2 >> 16) & 255, (c.p2 >>> 24) & 255], true);
+      return 0;
     default: unsupported(c, ''); return 0;
   }
 }
@@ -815,8 +820,85 @@ function* effectSteps(n, from, to, sx) {
 async function revealMap() {           // 0x41F4CD : la carte réapparaît avec la transition « carte » du projet
   if (G.scr === 0) return;
   const before = screenShot();
+  if (G.scr === 2 || G.scr === -2) G.pal = G.palStore.slice();   // 0x4352A6(1) : palette rechargée, teinte remise d'un coup
   G.picture = null; G.scr = 0;
   await transition(G.sysTrans[0], false, before);
+}
+// ---------- Effets d'écran (commande 29 → 0x419AB7) ----------
+// La couleur est un pourcentage par composante (octets R, V, B de p2) : 100 ne change rien, 0 éteint, 200 blanchit.
+// Si l'octet 4 n'est pas nul, l'image passe en niveaux de gris, puis teintée. Seules les couleurs 10 à 245 de la palette
+// changent : les couleurs système (noir, blanc, gris des fenêtres) restent ; ici on épargne le noir et le blanc purs ❓.
+// Effets : 0 et 1 un ou deux éclairs, 2 et 3 tremblement (8 ou 16 px), 4 changement immédiat, 5 et 7 changement en
+// fondu, 6 éclair en fondu ; -1 mémorise sans afficher. Les noms de l'éditeur sont dans un autre ordre ❓.
+const PAL_ID = [100, 100, 100, 0];
+function palSame(a, b) { return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3]; }
+function palColor(c, r, g, b) {
+  if (c[3]) {                          // 0x419B72 : luminance (R × 1,2 + V × 1,5 + B) / 3, puis × composante / 200
+    const l = Math.trunc((r * 1.2 + g * 1.5 + b) / 3), f = k => Math.min(255, Math.trunc(l * Math.trunc(k * 255 / 200) / 255));
+    return [f(c[0]), f(c[1]), f(c[2])];
+  }
+  const f = (k, v) => k < 100 ? Math.trunc(k * v / 100) : v + Math.trunc((255 - v) * (k - 100) / 100);
+  return [f(c[0], r), f(c[1], g), f(c[2], b)];
+}
+function applyPalette() {
+  const mix = G.palMix, cur = mix ? mix.to : G.pal;
+  if (!mix && palSame(G.pal, PAL_ID)) return;
+  const im = ctx.getImageData(0, 0, SCREEN_W, SCREEN_H), px = new Uint32Array(im.data.buffer), cache = new Map();
+  let last = -1, out = 0;
+  for (let i = 0; i < px.length; i++) {
+    const v = px[i];                   // octets R, V, B, A (petit-boutiste)
+    if (v === last) { px[i] = out; continue; }
+    last = v;
+    const key = v & 0xffffff;
+    if (key === 0 || key === 0xffffff) { out = v; continue; }
+    let o = cache.get(key);
+    if (o === undefined) {
+      const r = v & 255, g = (v >> 8) & 255, b = (v >> 16) & 255;
+      let c = palColor(cur, r, g, b);
+      if (mix) {                       // 0x419FDF : de l'ancienne palette vers la nouvelle, (fin − début) / n par étape
+        const f = palColor(mix.from, r, g, b);
+        c = c.map((x, j) => f[j] + Math.trunc((x - f[j]) / mix.n) * mix.k);
+      }
+      o = (c[0] | (c[1] << 8) | (c[2] << 16)) >>> 0;
+      cache.set(key, o);
+    }
+    out = (o | (v & 0xff000000)) >>> 0;
+    px[i] = out;
+  }
+  ctx.putImageData(im, 0, 0);
+}
+function showFrame() { G.trans = null; render(); }
+async function palFade(from, to, n) {  // 0x419FDF : en 256 couleurs, deux fois plus d'étapes, 30 ms chacune
+  n *= 2;
+  for (let k = 1; k < n; k++) { G.palMix = { from, to, n, k }; showFrame(); await busyWait(30); }
+  G.palMix = null;
+}
+async function screenEffect(n, color, store) {
+  const prev = G.pal.slice(), changed = !palSame(color, prev);
+  const W = SCREEN_W, H = SCREEN_H;
+  if (n === -1) G.pal = color.slice();
+  else if (n === 0 || n === 1) {       // éclairs : la couleur 20 ms, puis la palette en cours 20 ms
+    if (changed) for (let i = 0; i <= n; i++) {
+      G.pal = color; showFrame(); await busyWait(20);
+      G.pal = prev; showFrame(); await busyWait(20);
+    }
+  } else if (n === 6) {                // éclair en fondu : vers la couleur en 3 étapes, puis retour d'un coup
+    if (changed) { await palFade(prev, color, 3); G.pal = prev; showFrame(); }
+  } else if (n === 2 || n === 3) {     // tremblement : 4 images de 70 ms, décalées de ±A en x et au hasard en y
+    const A = n === 2 ? 8 : 16, base = screenShot(), scr = newCanvas(), sx = scr.getContext('2d');
+    sx.drawImage(base, 0, 0); G.trans = { scr };
+    for (let i = 0; i < 4; i++) {
+      const dx = i === 3 ? 0 : (i & 1 ? -A : A), dy = i === 3 ? 0 : Math.floor(Math.random() * 2 * A) - A;
+      const w = W - Math.abs(dx), h = H - Math.abs(dy);
+      sx.drawImage(base, Math.max(-dx, 0), Math.max(-dy, 0), w, h, Math.max(dx, 0), Math.max(dy, 0), w, h);
+      await busyWait(70);
+    }
+    G.trans = null;
+  } else if (n === 4 || n === 5 || n === 7) {   // changement de palette, immédiat (4) ou en fondu (5 et 7)
+    if (changed && n !== 4) await palFade(prev, color, 5);
+    G.pal = color.slice(); showFrame();
+  }
+  if (store) G.palStore = color.slice();         // 0x419FA9 : mémorisée pour les prochains rechargements
 }
 // ---------- Dessin des fenêtres ----------
 // Deux styles, selon l'option du projet (0x46A24C) : fond noir transparent bordé de blanc, texte blanc ombré ;
@@ -853,6 +935,7 @@ function wrapLines(text, maxW) {
 }
 function renderOverlay() {
   if (G.picture) ctx.drawImage(G.picture.img, G.picture.x, G.picture.y, G.picture.w, G.picture.h);
+  applyPalette();                      // la carte et les images passent par la palette, pas les fenêtres
   ctx.font = FONT; ctx.textBaseline = 'top';
   if (G.msg) {
     const m = G.msg;

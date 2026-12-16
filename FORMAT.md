@@ -180,7 +180,7 @@ Après l'en-tête (offset 0x88), dans l'ordre ✅ (les 727 fichiers de Wolf se l
 | 26 | image (0x430EC0), fichier = texte p1. p2 : bit 0 ramenée à l'écran (forcé si plus grande que 640 × 480), bit 1 garde les proportions et transparence, bit 2 écran noir dessous, bits 4-7 position (colonne = n % 3, ligne = n / 3 : bord + 20, centre, autre bord − 20 ; 0x430DA3, hauteur 0x430E28 ❓), bits 16+ effet ⬜ |
 | 27 | auberge (texte p1 : répliques) ⬜ |
 | 28 | magasin ⬜ |
-| 29 | effet d'écran ❓ (p2 ressemble à une couleur RVB, p1 à une durée) ⬜ |
+| 29 | effet d'écran n° p1, couleur p2 (0x4320CB), voir « Effets d'écran » |
 | 30 | fin de la partie, retour au titre (0x432EE7) |
 | 31 | retour à la carte après une image, transition n° p1 (0x431455), voir « Écran » |
 | 33, 35 | trajet n° p1 (chaînes de fin de fichier) imposé au héros (33) ou à l'événement (35) ; les codes de visibilité en tête sont appliqués tout de suite (0x41D1F2) |
@@ -266,6 +266,26 @@ Chaque personnage à l'écran (héros, compagnons, événements) est un objet de
 | 14 | Fade In/Out | palette vers le noir en 5 étapes puis vers la nouvelle en 8 (0x419A79, 0x419FDF) ; en 256 couleurs, étapes doublées et 30 ms chacune ❓ (mode d'affichage supposé) |
 
 Les effets sans attente dépendaient de la vitesse de la machine : le lecteur leur donne une cadence fixe ❓.
+
+## Effets d'écran (commande 29) ✅ (sauf mention)
+
+0x4320CB ferme la fenêtre de message, puis appelle 0x419AB7(écran, p1, couleur, mémoriser = 1) ; si l'écran est noir (état 3), l'effet devient 4 (0x41A28B).
+**Couleur** : les 4 octets de p2. Octets 0, 1, 2 = pourcentages R, V, B (100 = inchangé). Seules les entrées 10 à 245 de la palette sont recalculées, à partir de la palette d'origine (+0) :
+- octet 3 nul : composante < 100 → `v × c / 100` ; sinon `v + (255 − v) × (c − 100) / 100` ;
+- octet 3 non nul : gris, `l = (R × 1,2 + V × 1,5 + B) / 3` (constantes 0x419FC7, 0x419FCF, 0x419FD3), puis `min(255, l × (c × 255 / 200) / 255)` par composante.
+
+| p1 | Effet (code de 0x419AB7) |
+|---|---|
+| -1 | nouvelle palette mémorisée (+0x400) sans être affichée |
+| 0, 1 | p1 + 1 éclairs : la nouvelle palette 20 ms, la palette en cours 20 ms (seulement si elles diffèrent) |
+| 2, 3 | tremblement : 4 images de 70 ms, décalage x = +A, −A, +A, 0 et y au hasard dans [−A, A[, A = 8 (2) ou 16 (3) ; les bords non recouverts gardent l'image précédente (0x416F1E) |
+| 4 | changement immédiat |
+| 5, 7 | changement en fondu, 5 étapes (0x419FDF : `(fin − début) / n` ajouté à chaque étape ; en 256 couleurs, n doublé et 30 ms par étape) |
+| 6 | éclair en fondu : vers la couleur en 3 étapes, puis retour immédiat à la palette en cours |
+
+Les noms de l'éditeur (Flash1, Flash2, Flash3, Tremor, Quake, —, InstantPalChang, FastPalChange, DelyedPalChng) ne suivent pas cet ordre ❓. Wolf : effet 6 à 150 % pour les éclairs de l'orage (événement 68), effet 3 (événement 61).
+La couleur est mémorisée (+0x800) et remise d'un coup à chaque rechargement de la palette (0x4352A6(1) : retour à la carte après une image sur fond noir, fin de combat, etc.). Le lecteur épargne le noir et le blanc purs, à la place des couleurs système ❓.
+Autres appels : 0x432042 (palette vers le noir, utilisé au retour à la carte depuis l'état 2 / -2), 0x431818 (retour à 100 % en fondu après l'auberge), 0x42CA01 (éclair rouge en combat).
 - **Touche d'action** (Entrée, Espace) : 0x421279, voir « Scripts ».
 
 ## Installeur (pour mémoire)

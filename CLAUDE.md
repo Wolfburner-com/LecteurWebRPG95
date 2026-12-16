@@ -36,7 +36,7 @@ Langue du projet, des commentaires et de l'interface : **français**.
   - [x] interpréteur de scripts : messages, choix, interrupteurs, téléportations, objets et or, images, attentes, trajets imposés
   - [x] touche d'action et arrivée sur une case (0x421279)
   - [x] fenêtres transparentes ou Windows 95 (option du projet), transitions d'écran, compagnons
-  - [ ] effets d'écran de la commande 29 (flash, tremblement, palette)
+  - [x] effets d'écran de la commande 29 (éclairs, tremblements, palette)
 - [ ] Étape 3 : menus, inventaire, sauvegarde
 - [ ] Étape 4 : combats (formules exactes reprises de l'exe)
 - [ ] Étape 5 : musique MIDI (synthé intégré) et bruitages WAV

@@ -137,7 +137,7 @@ Sinon, tuile `g - 0x100` de la carte, dessinée avec transparence (même couleur
 Après l'en-tête (offset 0x88), dans l'ordre ✅ (les 727 fichiers de Wolf se lisent jusqu'au dernier octet) :
 1. 4 chaînes (u8 longueur + octets) : le **trajet** de chaque page (copié en +0x6A en 0x41E1BE, lu en 0x41D239) ;
 2. les **commandes** des 4 pages, 20 octets chacune (nombre par page en +116) ;
-3. la **table des textes** (0x42FF3F) : un octet n°, puis le texte terminé par 0, rangé en `+0x11D12[n°]` (0x430258). Un octet 0x1A à la place du n° termine la table, sauf s'il suit le texte n° 0x19 (c'est alors le texte n° 0x1A) et que la taille comptée (n° non compris, chaque texte compte sa longueur + 2) n'a pas atteint la valeur de +132 ;
+3. la **table des textes** (0x42FF3F) : un octet n°, puis le texte terminé par 0, rangé en `+0x11D12[n°]` (0x430258). Un octet 0x1A à la place du n° termine la table, sauf s'il suit le texte n° 0x19 (c'est alors le texte n° 0x1A) et que la taille comptée (n° non compris, chaque texte compte sa longueur + 2) n'a pas atteint la valeur de +132 (dans les 727 fichiers de Wolf, +132 vaut exactement la somme des longueurs + 2, plus 1 ✅ ; `tools/textes.py` réécrit la table en respectant cette règle) ;
 4. jusqu'à la fin du fichier, des chaînes (u8 longueur + octets) rangées en `+0xB306[i]` : les **trajets des commandes 33 et 35**.
 
 `eve00000.dat` est le script joué au début de la partie (page 1, sans événement, 0x41FD03) ; `EVE99999.DAT` celui de la fin de partie (page choisie par les conditions, 0x42FBB1 ; Wolf : « Ca en est fini de toi ! » puis commande 30).

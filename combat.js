@@ -117,8 +117,27 @@ async function monsterStep(m, back) {           // 0x42A0F2 : l'ennemi avance (b
   if (!back) SON.se('zap64.wav', 0, 0);
   for (const dy of back ? [34, 28, 18, 7, 0] : [-8, -12, -6, 6, 30]) { m.dy = dy; showFrame(); await busyWait(30); }
 }
-async function monsterVanish(m) {               // 0x427DD3 : le monstre disparaît (effet n° 3 sur son rectangle) ❓ fondu
-  for (const a of [0.75, 0.5, 0.25]) { m.alpha = a; showFrame(); await busyWait(40); }
+// 0x427DD3 : la scène est redessinée sans le monstre, puis la transition n° fx (0x418050) passe de l'une à l'autre
+// dans le seul rectangle du monstre. Battu (0x427976, 0x4296A6) : effet n° 3 ; en fuite (0x42C56E) : effet 0, il
+// disparaît d'un coup (vidéo : « Goblins'est echappé. »).
+// Effet 3 sur un rectangle plus étroit que l'écran : blocs de 4 px (2 px si jeu + 0x824 ❓), dans l'ordre du bas vers
+// le haut, chaque bloc échangé avec un autre pris au hasard parmi les 8 rangées suivantes. L'exe les copie sans
+// attente ; la vidéo de l'Imp battu montre la désagrégation sur trois images (~80 ms) : le lecteur l'étale ainsi.
+async function monsterVanish(m, fx = 3) {
+  if (fx === 3 && m.pic) {
+    const B = 4, w = m.pic.width, h = m.pic.height, cols = Math.floor(w / B), N = cols * Math.floor(h / B), ord = [];
+    const pic = document.createElement('canvas'); pic.width = w; pic.height = h; const x = pic.getContext('2d');
+    x.drawImage(m.pic, 0, 0);
+    for (let i = 0; i < N; i++) ord.push(N - 1 - i);
+    for (let i = 0; i < N; i++) { const j = Math.min(i + rnd(cols * 8), N - 1); [ord[i], ord[j]] = [ord[j], ord[i]]; }
+    const orig = m.pic; m.pic = pic;
+    const steps = 3;
+    for (let k = 0; k < steps; k++) {
+      for (let i = Math.floor(N * k / steps); i < Math.floor(N * (k + 1) / steps); i++) x.clearRect((ord[i] % cols) * B, Math.floor(ord[i] / cols) * B, B, B);
+      showFrame(); await busyWait(27);
+    }
+    m.pic = orig;
+  }
   m.gone = true; showFrame();
 }
 
@@ -534,7 +553,7 @@ async function monsterAct(b, k) {
     }
     await monsterStep(M, true);
   } else if (act === 4) await bmsg(M.name + STR(127), 0.5);    // défense : sans effet
-  else if (act === 5) { await bmsg(M.name + STR(128), 0.5); M.hp = 0; await monsterVanish(M); }   // fuite : ni EXP ni or
+  else if (act === 5) { await bmsg(M.name + STR(128), 0.5); M.hp = 0; await monsterVanish(M, 0); }   // fuite : ni EXP ni or
   else if (act >= 10) {
     const id = act - 10;
     let t;

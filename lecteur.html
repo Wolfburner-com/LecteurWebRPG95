@@ -45,7 +45,7 @@
     </label>
     <label class="chk">Carte <select id="mapSel" disabled></select></label>
     <label class="chk" title="Option du projet (réglages système du .RPG, bit 16 → 0x46A24C) : fenêtres noires transparentes, ou grises à la Windows 95"><input type="checkbox" id="transp"> Fenêtres transparentes</label>
-    <label class="chk" title="Effets de couleur des sorts sur l'écran de combat, comme en 256 couleurs sous Windows 95. Décoché : comme le jeu original sous Windows 11, où ils ne se voient pas."><input type="checkbox" id="pal256" checked> Couleurs 256 (Win95)</label>
+    <label class="chk" title="Effets de palette (couleur des sorts en combat, transition en fondu), comme en 256 couleurs sous Windows 95. Décoché : comme le jeu original sous Windows 11, où ils ne se voient pas."><input type="checkbox" id="pal256" checked> Couleurs 256 (Win95)</label>
     <label class="chk" title="Volume de la musique et des bruitages (le son démarre au premier clic ou à la première touche)">🔊 <input type="range" id="volume" min="0" max="100" value="80" style="width:70px;vertical-align:middle"></label>
     <label class="chk" title="Instruments des musiques MIDI : une banque d'échantillons (gm.dls de Windows, ou une banque SoundFont .sf2), sinon le synthé simple du lecteur. La banque choisie est gardée dans ce navigateur.">🎹 <select id="bankSel">
       <option value="synth">Synthé simple</option>
@@ -1126,6 +1126,9 @@ function* effectSteps(n, from, to, sx) {
       break;
     }
     case 14: {                         // fondu de la palette : vers le noir en 5 étapes, puis vers la nouvelle en 8 (doublées en 256 couleurs, 30 ms chacune ❓)
+      // En couleurs réelles (Windows récent), changer la palette ne change pas l'écran : la vidéo de la fin d'un combat
+      // gagné montre un passage au noir d'une image à l'autre. Le fondu ne se voit donc qu'avec « Couleurs 256 ».
+      if (!$('pal256').checked) { sx.drawImage(to, 0, 0); break; }
       const step = (img, a) => { sx.drawImage(img, 0, 0); sx.fillStyle = `rgba(0,0,0,${a})`; sx.fillRect(0, 0, W, H); };
       for (let k = 1; k < 10; k++) { step(from, k / 10); yield 30; }
       step(from, 1);

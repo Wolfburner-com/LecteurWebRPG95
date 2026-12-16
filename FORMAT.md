@@ -495,6 +495,17 @@ Le lecteur écrit son propre format (JSON « lecteur-web-rpg95 », extension .sa
 
 **Dans le lecteur** (`combat.js`) : tout ce qui précède est repris, sauf la musique et les bruitages (étape 5). Hypothèses ❓ : la taille des blocs quand un monstre battu se désagrège (4 px) et l'étalement sur ~80 ms, la durée d'une image du pas en avant d'un ennemi (30 ms), la valeur du compteur de sommeil à l'endormissement (0), le mot +4 des personnages retiré de l'efficacité des magies 0 à 10 (0), l'état affiché quand il y en a plusieurs (le premier : poison, paralysie, mutisme, confusion, sommeil ; « Inconcient » à 0 PV), le noir du début (le lecteur n'attend que les 300 ms de 0x422B13 ; les ~3,5 s de l'original viennent de MCI), le décor et les monstres affichés avec leurs propres couleurs (comme les images plein écran).
 
+## Textes affichés : STRINGS.DAT et textes en dur ✅
+
+- **STRINGS.DAT** (150 lignes, modifiable dans l'éditeur) : presque tous les messages. Les lignes « 未使用 » (Shift-JIS « inutilisé ») sont vides. L'exe colle souvent un nom et un fragment **sans espace** (formats « %s%s », 0x4648E8…) : le STRINGS.DAT anglais (`C:\RPG95\DAT`) commence ces fragments par une espace (« ␣was poisoned! », lignes 30 à 51, 73 à 88, 123, 127, 128, 130, 132), que les traductions ont souvent retirée (« Wolfburneresquive l'attaque. », visible aussi dans le jeu original). Dégâts « %s %d %s » (0x4645FE), sorts lancés et appris « %s %s %s » : avec espaces. Le lecteur ajoute l'espace manquante entre le nom et le fragment (`cat`), dans les deux langues.
+- **Textes en dur de l'exe, en anglais** (aucune ligne de STRINGS.DAT ne les remplace) ; le lecteur les traduit si l'option « Textes en français » est cochée (`TX`) :
+  - combat : « %sAttack » (0x464905, sans espace même en anglais), « %s hit!! » (0x46491D), en-têtes Name / Hp / Mp / Status (0x422EFE) ;
+  - victoire : « %s got %d pts. of EXP! », « You got %d pts. of SUPPA-EXP!!! », « All got %d pts. of EXP!!! » (0x42CD90…), « +%d %s !\n » (0x464950, unité du .RPG) ;
+  - niveau : « %s LEVEL UP!!! » (0x4649C8), « LEVEL %d -> %d !!! » (0x4649DE), « %s increased by %d pts » / « %s decreased by %d pts. » (0x464A5E, 0x464A76), libellés Max Hp, Max Mp, Pw, Atak, Int., Speed, Lu, AttPwr, DefPwr (0x4649FE…) ;
+  - « %s learnt new spell %s » (0x464A3C) : seulement si STRINGS[133] vaut « FuckPw » (texte provisoire des développeurs), sinon « %s %s » + STRINGS[133] ;
+  - sorts de soutien : « %s got some Hp! » (0x464761), « %s got some Mp! » (0x464777, pour le soin de toute l'équipe, qui rend des PV), « %s Mp is Max!!! » (0x46478D, rend des PM), « %s's Power/Defence/Speed Up!!! » (0x464857…), « %s's Attack/Defence/Speed Down!!! » (0x4647F3…) ;
+  - hors combat (menus, pas encore traduits) : menu System (0x46435C…), Status (0x4644DA…), objets « %s's Hp Up!!! » (0x464656), « %s %s increased by %d pts. » (0x464691)… Seul texte français en dur de Wolfdemo2.exe : « Nouveau / Charger » (0x4642CF).
+
 ## Installeur (pour mémoire)
 
 - InstallShield 3 : `_SETUP.1` et `_SETUP.LIB` sont des archives `13 5D 65 8C`, compressées en PKWARE DCL implode (`tools/blast.py`, `tools/is3x.py`).

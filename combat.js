@@ -88,7 +88,7 @@ function tintDirect() {
 // qui choisit, PV et PM, état en gris. Positions relevées sur la vidéo du jeu original.
 function drawBattleStatus(w) {
   const b = G.battle, chars = partyChars(), x = w.x, y = w.y;
-  drawText('Name', x + 85, y + 9); drawText('Hp', x + 247, y + 9); drawText('Mp', x + 346, y + 9); drawText('Status', x + 485, y + 9);
+  drawText(TX('Name', 'Nom'), x + 85, y + 9); drawText(TX('Hp', 'PV'), x + 247, y + 9); drawText(TX('Mp', 'PM'), x + 346, y + 9); drawText(TX('Status', 'État'), x + 485, y + 9);
   ui.fillStyle = $('transp').checked ? '#fff' : '#000'; ui.fillRect(x + 11, y + 26, 586, 1);
   chars.forEach((c, i) => {
     const ty = y + 29 + i * 17;
@@ -262,8 +262,8 @@ async function damage(C, dmg) {
   await bmsg(`${C.name} ${dmg} ${STR(C.isMon ? 87 : 86)}`, 0.5);
   C.hp -= dmg;
   if (C.hp > 0) return;
-  if (!C.isMon) { C.state = 0; await bmsg(C.name + STR(45), 0.5); return; }
-  await bmsg(C.name + STR(88), 0.2);
+  if (!C.isMon) { C.state = 0; await bmsg(cat(C.name, STR(45)), 0.5); return; }
+  await bmsg(cat(C.name, STR(88)), 0.2);
   b.exp += C.exp; b.gold += C.gold;
   const luck = Math.max(0, ...partyChars().map(c => c.luck));
   if (b.drop < 0 && rnd(100) < (C.drop >> 8) + Math.trunc(luck / 10)) b.drop = C.drop & 0xff;
@@ -271,12 +271,12 @@ async function damage(C, dmg) {
 }
 // Un coup (0x429CCC) : esquive, dégâts = attaque − défense / 2 ± un cinquième, sommeil × 1,5, coup critique
 async function hit(A, C, mode) {
-  if (C.hp <= 0) { await bmsg(C.name + STR(48), 0.5); return; }
-  if (!(C.state & 0x10) && C.speed - A.speed > 10 && rnd(100) < 50) { await bmsg(C.name + STR((C.isMon ? 80 : 73) + rnd(3)), 0.5); return; }
+  if (C.hp <= 0) { await bmsg(cat(C.name, STR(48)), 0.5); return; }
+  if (!(C.state & 0x10) && C.speed - A.speed > 10 && rnd(100) < 50) { await bmsg(cat(C.name, STR((C.isMon ? 80 : 73) + rnd(3))), 0.5); return; }
   let dmg = A.atk - Math.trunc(C.dfn / 2);
   dmg = jitter(dmg, Math.max(1, Math.trunc(dmg / 5)));
   if (C.state & 0x10) { if (dmg <= 0) dmg = rnd(3); dmg = Math.trunc(dmg * 1.5); }
-  if (dmg <= 0) { await bmsg(C.name + STR((C.isMon ? 83 : 76) + rnd(3)), 0.5); return; }
+  if (dmg <= 0) { await bmsg(cat(C.name, STR((C.isMon ? 83 : 76) + rnd(3))), 0.5); return; }
   if ((!A.isMon && rnd(100) < Math.trunc(A.luck / 10) + 5) || (A.isMon && mode === 2)) { await bmsg(STR(C.isMon ? 71 : 72), 0.5); dmg *= 2; }
   await damage(C, dmg);
 }
@@ -315,9 +315,9 @@ async function battleMagic(A, id, t, fromItem, zone) {
     for (const tg of sideOf(t)) {
       if (tg.hp <= 0 || tg.gone) continue;
       const a = amount(tg);
-      if (a <= 0) { await bmsg(tg.name + STR(66), 0.5); continue; }
+      if (a <= 0) { await bmsg(cat(tg.name, STR(66)), 0.5); continue; }
       if (type === 1) await damage(tg, a);
-      else { const o = tg.hp; tg.hp = Math.min(tg.hp + a, tg.maxHp); if (o !== tg.hp) await bmsg(`${tg.name} got some Mp! `, 0.5); }   // texte de l'exe
+      else { const o = tg.hp; tg.hp = Math.min(tg.hp + a, tg.maxHp); if (o !== tg.hp) await bmsg(TX(`${tg.name} got some Mp! `, `${tg.name} récupère des PV !`), 0.5); }   // texte de l'exe (0x464777), bien qu'il s'agisse des PV
     }
     return;
   }
@@ -325,43 +325,45 @@ async function battleMagic(A, id, t, fromItem, zone) {
   if (!one) return;
   if (one.hp <= 0 && type !== 16) { await bmsg(STR(65), 0.5); return; }
   const a = type === 16 ? 0 : amount(one);
-  if (type !== 16 && a <= 0 && type !== 7 && type !== 15) { await bmsg(one.name + STR(66), 0.5); return; }
+  if (type !== 16 && a <= 0 && type !== 7 && type !== 15) { await bmsg(cat(one.name, STR(66)), 0.5); return; }
   const chance = () => rnd(100) < eff(one);
   switch (type) {
     case 0: await damage(one, a); break;
     case 2: case 3: case 4: case 5: case 6: {                 // poison, paralysie, mutisme, confusion, sommeil
       const bit = 1 << (type - 2), k = 30 + 3 * (type - 2);
-      if (!chance()) await bmsg(one.name + STR(66), 0.5);
-      else if (one.state & bit) await bmsg(one.name + STR(k + 1), 0.5);
-      else { one.state |= bit; await bmsg(one.name + STR(k), 0.5); }
+      if (!chance()) await bmsg(cat(one.name, STR(66)), 0.5);
+      else if (one.state & bit) await bmsg(cat(one.name, STR(k + 1)), 0.5);
+      else { one.state |= bit; await bmsg(cat(one.name, STR(k)), 0.5); }
       break;
     }
     case 7:                                                   // mort
-      if (!chance()) { await bmsg(one.name + STR(66), 0.5); break; }
-      one.hp = 0; await bmsg(one.name + STR(45), 0.5);
+      if (!chance()) { await bmsg(cat(one.name, STR(66)), 0.5); break; }
+      one.hp = 0; await bmsg(cat(one.name, STR(45)), 0.5);
       if (one.isMon) await monsterVanish(one); else one.state = 0;
       break;
     case 8: case 9: case 10: case 17: case 18: case 19: {      // baisse ou hausse de l'attaque, de la défense, de la vitesse
       const up = type >= 17, f = ['atk', 'dfn', 'speed'][(type - (up ? 17 : 8))];
       one[f] = Math.max(0, Math.min(9999, one[f] + (up ? a : -a)));
-      const txt = up ? ["%s's Power Up!!!    ", "%s's Defence Up!!!  ", "%s's Speed Up!!!    "] : ["%s's Attack Down!!! ", "%s's Defence Down!!!", "%s's Speed Down!!!  "];
+      const txt = $('fr').checked
+        ? (up ? ['Force de %s en hausse !!!', 'Défense de %s en hausse !!!', 'Vitesse de %s en hausse !!!'] : ['Attaque de %s en baisse !!!', 'Défense de %s en baisse !!!', 'Vitesse de %s en baisse !!!'])
+        : (up ? ["%s's Power Up!!!    ", "%s's Defence Up!!!  ", "%s's Speed Up!!!    "] : ["%s's Attack Down!!! ", "%s's Defence Down!!!", "%s's Speed Down!!!  "]);
       await bmsg(txt[type - (up ? 17 : 8)].replace('%s', one.name), 0.5);
       break;
     }
-    case 11: { const o = one.hp; one.hp = Math.min(one.hp + a, one.maxHp); await bmsg(o === one.hp ? one.name + STR(67) : `${one.name} got some Hp! `, 0.5); break; }
-    case 13: { const o = one.mp; one.mp = Math.min(one.mp + a, one.maxMp); await bmsg(o === one.mp ? one.name + STR(67) : `${one.name} Mp is Max!!! `, 0.5); break; }
+    case 11: { const o = one.hp; one.hp = Math.min(one.hp + a, one.maxHp); await bmsg(o === one.hp ? cat(one.name, STR(67)) : TX(`${one.name} got some Hp! `, `${one.name} récupère des PV !`), 0.5); break; }
+    case 13: { const o = one.mp; one.mp = Math.min(one.mp + a, one.maxMp); await bmsg(o === one.mp ? cat(one.name, STR(67)) : TX(`${one.name} Mp is Max!!! `, `${one.name} récupère des PM !`), 0.5); break; }
     case 14:
-      if (!chance()) await bmsg(one.name + STR(66), 0.5);
-      else if (!(one.state & 1)) await bmsg(one.name + STR(67), 0.5);
-      else { one.state &= ~1; await bmsg(one.name + STR(32), 0.5); }
+      if (!chance()) await bmsg(cat(one.name, STR(66)), 0.5);
+      else if (!(one.state & 1)) await bmsg(cat(one.name, STR(67)), 0.5);
+      else { one.state &= ~1; await bmsg(cat(one.name, STR(32)), 0.5); }
       break;
-    case 15: if (!chance()) await bmsg(one.name + STR(66), 0.5); else await purify(one); break;
+    case 15: if (!chance()) await bmsg(cat(one.name, STR(66)), 0.5); else await purify(one); break;
     case 16:
-      if (one.hp > 0) { await bmsg(one.name + STR(67), 0.5); break; }
-      if (!chance()) { await bmsg(STR(47) + one.name + STR(48), 0.5); break; }
+      if (one.hp > 0) { await bmsg(cat(one.name, STR(67)), 0.5); break; }
+      if (!chance()) { await bmsg(cat(cat(STR(47), one.name), STR(48)), 0.5); break; }
       one.hp = Math.max(1, Math.min(one.maxHp, Math.floor(Math.min(power, 100) * one.maxHp / 100) + rnd(7) - 3));
       if (one.isMon) { one.gone = false; one.alpha = 1; }
-      await bmsg(one.name + STR(46), 0.5);
+      await bmsg(cat(one.name, STR(46)), 0.5);
       break;
   }
 }
@@ -483,11 +485,11 @@ async function partyAct(b, i) {
   const chars = partyChars(), A = chars[i];
   let rec = b.acts[i];
   if (!rec || rec.action < 0 || A.hp <= 0) return;
-  if (A.state & 2) { await bmsg(A.name + STR(49), 0.5); return; }
-  if (A.state & 0x10) { await bmsg(A.name + STR(50), 0.5); return; }
+  if (A.state & 2) { await bmsg(cat(A.name, STR(49)), 0.5); return; }
+  if (A.state & 0x10) { await bmsg(cat(A.name, STR(50)), 0.5); return; }
   rec = Object.assign({}, rec);
   if (A.state & 8) {                                          // confus : action et cible au hasard
-    await bmsg(A.name + STR(51), 0.5);
+    await bmsg(cat(A.name, STR(51)), 0.5);
     if (rnd(100) < 75) {
       const km = knownMagic(A).filter(id => G.magic[id].c <= A.mp);
       if (rnd(100) < 40 && km.length) { rec.action = 1; rec.magic = km[rnd(km.length)]; } else rec.action = 0;
@@ -504,13 +506,13 @@ async function partyAct(b, i) {
     if (best >= 0) rec.target = base + best;
   }
   if (rec.action === 0) {
-    await bmsg(`${A.name}Attack`, 0.5);
+    await bmsg(TX(`${A.name} Attack`, `${A.name} attaque !`), 0.5);   // exe : « %sAttack », sans espace
     if (rec.target >= 100) await playAnim(99, rec.target - 100, 0);   // 0x42BF1F : animation n° 99 sur le monstre
     await hit(A, targetOf(rec.target), 0);
   } else if (rec.action === 1) await battleMagic(A, rec.magic, rec.target, false, rec.zone);
   else if (rec.action === 2) await battleItem(A, rec.item, rec.target);
   else if (rec.action === 3) {                                // fuite
-    await bmsg(A.name + (chars.length > 1 ? ' ' : '') + STR(123), 0.5);
+    await bmsg(cat(A.name, STR(123)), 0.5);
     if (b.noEscape) { await bmsg(STR(124), 0.5); return; }
     let minP = 99, maxM = 0, luck = 0;
     for (const c of chars) { if (c.hp !== 0 && c.speed < minP) minP = c.speed; luck = Math.max(luck, c.luck); }
@@ -525,11 +527,11 @@ async function partyAct(b, i) {
 async function monsterAct(b, k) {
   const M = b.mons[k], chars = partyChars();
   if (M.hp <= 0) return;
-  if (M.state & 2) { await bmsg(M.name + STR(49), 1.0); return; }
-  if (M.state & 0x10) { await bmsg(M.name + STR(50), 1.0); return; }
+  if (M.state & 2) { await bmsg(cat(M.name, STR(49)), 1.0); return; }
+  if (M.state & 0x10) { await bmsg(cat(M.name, STR(50)), 1.0); return; }
   let conf = null;
   if (M.state & 8) {                                          // confus : un personnage ou un monstre au hasard
-    await bmsg(M.name + STR(51), 1.0);
+    await bmsg(cat(M.name, STR(51)), 1.0);
     conf = rnd(100) < 50 ? chars[rnd(chars.length)] : b.mons[rnd(b.mons.length)];
   }
   const acts = []; for (const a of M.acts) { if (!a) break; acts.push(a); }
@@ -547,13 +549,13 @@ async function monsterAct(b, k) {
     }
     for (let n = 0; n < (act === 3 ? 2 : 1) && T; n++) {
       if (n && T.hp <= 0) break;
-      await bmsg(n ? STR(126) : `${M.name} hit!!`, 0.5);
+      await bmsg(n ? STR(126) : TX(`${M.name} hit!!`, `${M.name} frappe !!`), 0.5);
       if (T.isMon) await playAnim(99, b.mons.indexOf(T), 100 + k);   // 0x42C48D : monstre confus qui frappe un monstre
       await hit(M, T, act);
     }
     await monsterStep(M, true);
-  } else if (act === 4) await bmsg(M.name + STR(127), 0.5);    // défense : sans effet
-  else if (act === 5) { await bmsg(M.name + STR(128), 0.5); M.hp = 0; await monsterVanish(M, 0); }   // fuite : ni EXP ni or
+  } else if (act === 4) await bmsg(cat(M.name, STR(127)), 0.5);    // défense : sans effet
+  else if (act === 5) { await bmsg(cat(M.name, STR(128)), 0.5); M.hp = 0; await monsterVanish(M, 0); }   // fuite : ni EXP ni or
   else if (act >= 10) {
     const id = act - 10;
     let t;
@@ -566,15 +568,15 @@ async function monsterAct(b, k) {
 // pour les monstres), poison des monstres
 async function endOfTurn(b) {
   for (const c of partyChars()) if (c.hp > 0 && (c.state & 1)) {
-    await bmsg(c.name + STR(132), 0.5);
+    await bmsg(cat(c.name, STR(132)), 0.5);
     await screenEffect(0, [255, 0, 0, 0]);
     await damage(c, 5);
   }
   for (const c of [...partyChars(), ...b.mons]) if (c.hp > 0 && (c.state & 0x10)) {
     if (c.sleep > 0) { c.sleep--; continue; }
-    if (rnd(c.isMon ? 2 : 3) === 0) { c.state &= ~0x10; await bmsg(c.name + STR(44), 1.0); }
+    if (rnd(c.isMon ? 2 : 3) === 0) { c.state &= ~0x10; await bmsg(cat(c.name, STR(44)), 1.0); }
   }
-  for (const m of b.mons) if (m.hp > 0 && (m.state & 1)) { await bmsg(m.name + STR(132), 1.0); await damage(m, 5); }
+  for (const m of b.mons) if (m.hp > 0 && (m.state & 1)) { await bmsg(cat(m.name, STR(132)), 1.0); await damage(m, 5); }
 }
 const partyDown = () => partyChars().every(c => c.hp <= 0 || (c.state & 2));   // 0x423F48 : plus personne debout
 const monstersDown = b => b.mons.every(m => m.hp <= 0);                        // 0x423EE2
@@ -603,15 +605,16 @@ async function victory(b) {
   SON.sys(G.sysMusic, 9, 0);                                  // musique de victoire (0x42CD1B)
   const chars = partyChars(), alive = chars.filter(c => c.hp > 0);
   let text = b.gold > 0 ? `+${b.gold} ${G.rpg.goldUnit} !\n` : '';
-  if (b.exp > 0) text += alive.length === 1 ? `${alive[0].name} got ${b.exp} pts. of EXP!`
-    : alive.length < chars.length ? `You got ${b.exp} pts. of SUPPA-EXP!!!` : `All got ${b.exp} pts. of EXP!!!     `;
+  if (b.exp > 0) text += alive.length === 1 ? TX(`${alive[0].name} got ${b.exp} pts. of EXP!`, `${alive[0].name} gagne ${b.exp} pts d'EXP !`)
+    : alive.length < chars.length ? TX(`You got ${b.exp} pts. of SUPPA-EXP!!!`, `Vous gagnez ${b.exp} pts de SUPER-EXP !!!`)
+    : TX(`All got ${b.exp} pts. of EXP!!!     `, `Tous gagnent ${b.exp} pts d'EXP !!!`);
   if (text) await bmsg(text.trim(), 1.0);
   G.gold = Math.min(G.gold + b.gold, 99999999);
   G.chars.forEach((c, i) => { [c.atk, c.dfn, c.speed] = b.saved[i]; });   // hausses et baisses des magies oubliées
   await levelUp(b.exp);
   if (b.drop >= 0 && G.items[b.drop]) {
     await bmsg(STR(129), 1.0);
-    await bmsg(G.items[b.drop].name + STR(130), 1.0);
+    await bmsg(cat(G.items[b.drop].name, STR(130)), 1.0);
     G.inventory[b.drop] = Math.min((G.inventory[b.drop] || 0) + 1, G.rpg.itemMax || 99);
   }
   G.refresh = true;
@@ -637,11 +640,13 @@ async function levelUp(exp) {
     c.level = L;
     recalc(c);
     c.hp = Math.min(c.hp, c.maxHp); c.mp = Math.min(c.mp, c.maxMp);
-    await bmsg(`${c.name} LEVEL UP!!!       `, 0.7);
-    const line = (lab, f) => old[f] === c[f] ? '' : c[f] > old[f] ? `${lab} increased by ${c[f] - old[f]} pts\n` : `${lab} decreased by ${old[f] - c[f]} pts.\n`;
-    const pages = [`LEVEL ${oldL} -> ${L} !!!\n` + line('Max Hp', 'maxHp') + line('Max Mp', 'maxMp') + line('Pw', 'pw'),
-      line('Atak', 'def') + line('Int.', 'int') + line('Speed', 'speed') + line('Lu', 'luck'),
-      line('AttPwr', 'atk') + line('DefPwr', 'dfn')];
+    await bmsg(TX(`${c.name} LEVEL UP!!!       `, `${c.name} monte de niveau !!!`), 0.7);
+    const fr = $('fr').checked, lab = (en, f) => fr ? f : en;
+    const line = (l, f) => old[f] === c[f] ? '' : fr ? `${l} : ${c[f] > old[f] ? '+' : '-'}${Math.abs(c[f] - old[f])} pts\n`
+      : c[f] > old[f] ? `${l} increased by ${c[f] - old[f]} pts\n` : `${l} decreased by ${old[f] - c[f]} pts.\n`;
+    const pages = [`${lab('LEVEL', 'NIVEAU')} ${oldL} -> ${L} !!!\n` + line(lab('Max Hp', 'PV max'), 'maxHp') + line(lab('Max Mp', 'PM max'), 'maxMp') + line(lab('Pw', 'Force'), 'pw'),
+      line(lab('Atak', 'Attaque'), 'def') + line('Int.', 'int') + line(lab('Speed', 'Vitesse'), 'speed') + line(lab('Lu', 'Chance'), 'luck'),
+      line(lab('AttPwr', 'Puis.Att'), 'atk') + line(lab('DefPwr', 'Puis.Déf'), 'dfn')];
     for (const p of pages) if (p.trim()) await bmsg(p.trim(), 2.0);
     for (let n = oldL + 1; n <= L; n++)
       for (let id = 0; id < 100; id++) if (c.magic[id] === n && G.magic[id]) await bmsg(`${c.name} ${G.magic[id].name} ${STR(133)}`, 1.0);

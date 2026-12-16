@@ -46,6 +46,7 @@
     <label class="chk">Carte <select id="mapSel" disabled></select></label>
     <label class="chk" title="Option du projet (réglages système du .RPG, bit 16 → 0x46A24C) : fenêtres noires transparentes, ou grises à la Windows 95"><input type="checkbox" id="transp"> Fenêtres transparentes</label>
     <label class="chk" title="Effets de palette (couleur des sorts en combat, transition en fondu), comme en 256 couleurs sous Windows 95. Décoché : comme le jeu original sous Windows 11, où ils ne se voient pas."><input type="checkbox" id="pal256" checked> Couleurs 256 (Win95)</label>
+    <label class="chk" title="Textes écrits en dur dans l'exe (en anglais) : traduits en français. Les textes du jeu (STRINGS.DAT) ne changent pas."><input type="checkbox" id="fr" checked> Textes en français</label>
     <label class="chk" title="Volume de la musique et des bruitages (le son démarre au premier clic ou à la première touche)">🔊 <input type="range" id="volume" min="0" max="100" value="80" style="width:70px;vertical-align:middle"></label>
     <label class="chk" title="Instruments des musiques MIDI : une banque d'échantillons (gm.dls de Windows, ou une banque SoundFont .sf2), sinon le synthé simple du lecteur. La banque choisie est gardée dans ce navigateur.">🎹 <select id="bankSel">
       <option value="synth">Synthé simple</option>
@@ -1346,6 +1347,12 @@ function recalc(ch) {                        // 0x42D11A : attaque = force + arm
   ch.dfn = Math.min(ch.def + val(ch.equip[1]) + val(ch.equip[2]) + val(ch.equip[3]), 9999);
 }
 const STR = i => (G.strings && G.strings[i]) || '';
+// Nom + fragment de STRINGS.DAT : l'exe les colle sans espace (« %s%s », 0x4648E8…), car le STRINGS.DAT anglais
+// commence ces fragments par une espace (« ␣was poisoned! »). Les traductions l'ont souvent retirée
+// (« Wolfburneresquive l'attaque. ») : le lecteur l'ajoute quand elle manque.
+const cat = (a, b) => !a || !b || /^\s/.test(b) || /\s$/.test(a) ? a + b : a + ' ' + b;
+// Textes écrits en dur dans l'exe, en anglais : traduits si l'option « Textes en français » est cochée
+const TX = (en, fr) => $('fr').checked ? fr : en;
 // Sauvegarde libre depuis le menu (0x46A260) : option « save without event » du projet (bit 17 des réglages système,
 // 0x41BE81), reprise au début de chaque partie (0x41F967) ; la commande 52 l'interdit (p1 = 11) ou l'autorise (p1 = 12)
 function saveAllowed() { return G.flags.f46a260 !== undefined ? !!G.flags.f46a260 : !!(G.rpg.sysFlags & 0x20000); }
@@ -1555,13 +1562,13 @@ async function itemEffect(it, ch) {
   if (ch.hp <= 0 && type !== 10) { await flash(STR(65)); return; }           // inconscient (0x42861A : STRINGS[65])
   let msg = '';
   switch (type) {
-    case 6: { const o = ch.hp; ch.hp = Math.min(ch.hp + v, ch.maxHp); msg = o === ch.hp ? ch.name + STR(67) : `${ch.name}'s Hp Up!!!`; break; }
-    case 7: { const o = ch.mp; ch.mp = Math.min(ch.mp + v, ch.maxMp); msg = o === ch.mp ? ch.name + STR(67) : `${ch.name}'s Mp Up!!!`; break; }
+    case 6: { const o = ch.hp; ch.hp = Math.min(ch.hp + v, ch.maxHp); msg = o === ch.hp ? cat(ch.name, STR(67)) : `${ch.name}'s Hp Up!!!`; break; }
+    case 7: { const o = ch.mp; ch.mp = Math.min(ch.mp + v, ch.maxMp); msg = o === ch.mp ? cat(ch.name, STR(67)) : `${ch.name}'s Mp Up!!!`; break; }
     case 8: msg = ch.name + ((ch.state & 1) ? STR(32) : STR(67)); ch.state &= ~1; break;
     case 9: await purify(ch); return;                       // remède : guérit paralysie, mutisme, confusion, sommeil (0x4287A6)
     case 10:                                                  // réveil : PV = PV max × valeur % (au moins 1)
-      if (ch.hp > 0) { msg = ch.name + STR(67); break; }
-      ch.hp = Math.max(1, Math.floor(ch.maxHp * Math.min(v, 100) / 100)); ch.state = 0; msg = ch.name + STR(46); break;
+      if (ch.hp > 0) { msg = cat(ch.name, STR(67)); break; }
+      ch.hp = Math.max(1, Math.floor(ch.maxHp * Math.min(v, 100) / 100)); ch.state = 0; msg = cat(ch.name, STR(46)); break;
     default: {                                                // 11-17 : caractéristique augmentée de « valeur »
       const f = { 11: 'maxHp', 12: 'maxMp', 13: 'pw', 14: 'def', 15: 'int', 16: 'speed', 17: 'luck' }[type];
       const lab = { 11: 'Max Hp', 12: 'Max Mp', 13: 'Pw', 14: 'Atak', 15: 'Int.', 16: 'Speed', 17: 'Lu' }[type];
@@ -1645,9 +1652,9 @@ async function castMagic(ch, id, t, fromItem) {
     for (const tg of partyChars()) {
       if (tg.hp <= 0) continue;
       const a = amount(tg);
-      if (a <= 0) { await flash(tg.name + STR(66)); continue; }
+      if (a <= 0) { await flash(cat(tg.name, STR(66))); continue; }
       const o = tg.hp; tg.hp = Math.min(tg.hp + a, tg.maxHp);
-      if (o !== tg.hp) await flash(`${tg.name} got some Mp! `);   // texte de l'exe (0x464777), bien qu'il s'agisse des PV
+      if (o !== tg.hp) await flash(TX(`${tg.name} got some Mp! `, `${tg.name} récupère des PV !`));   // texte de l'exe (0x464777), bien qu'il s'agisse des PV
     }
     return;
   }
@@ -1656,32 +1663,32 @@ async function castMagic(ch, id, t, fromItem) {
   let a = 0;
   if (type !== 16) {
     a = amount(t);
-    if (a <= 0 && !(type === 14 || type === 15)) { await flash(t.name + STR(66)); return; }
+    if (a <= 0 && !(type === 14 || type === 15)) { await flash(cat(t.name, STR(66))); return; }
   }
   switch (type) {
-    case 11: { const o = t.hp; t.hp = Math.min(t.hp + a, t.maxHp); await flash(o === t.hp ? t.name + STR(67) : `${t.name} got some Hp! `); break; }
-    case 13: { const o = t.mp; t.mp = Math.min(t.mp + a, t.maxMp); await flash(o === t.mp ? t.name + STR(67) : `${t.name} Mp is Max!!! `); break; }   // texte de l'exe (0x46478D)
+    case 11: { const o = t.hp; t.hp = Math.min(t.hp + a, t.maxHp); await flash(o === t.hp ? cat(t.name, STR(67)) : TX(`${t.name} got some Hp! `, `${t.name} récupère des PV !`)); break; }
+    case 13: { const o = t.mp; t.mp = Math.min(t.mp + a, t.maxMp); await flash(o === t.mp ? cat(t.name, STR(67)) : TX(`${t.name} Mp is Max!!! `, `${t.name} récupère des PM !`)); break; }   // texte de l'exe (0x46478D)
     case 14:                                                  // poison (0x429782)
-      if (!chance(t)) await flash(t.name + STR(66));
-      else if (!(t.state & 1)) await flash(t.name + STR(67));
-      else { t.state &= ~1; await flash(t.name + STR(32)); }
+      if (!chance(t)) await flash(cat(t.name, STR(66)));
+      else if (!(t.state & 1)) await flash(cat(t.name, STR(67)));
+      else { t.state &= ~1; await flash(cat(t.name, STR(32))); }
       break;
     case 15:                                                  // paralysie, mutisme, confusion, sommeil (0x42981D → 0x429B7B)
-      if (!chance(t)) await flash(t.name + STR(66));
+      if (!chance(t)) await flash(cat(t.name, STR(66)));
       else await purify(t);
       break;
     case 16:                                                  // réveil (0x429885)
-      if (t.hp > 0) { await flash(t.name + STR(67)); break; }
-      if (!chance(t)) { await flash(STR(47) + t.name + STR(48)); break; }
+      if (t.hp > 0) { await flash(cat(t.name, STR(67))); break; }
+      if (!chance(t)) { await flash(cat(cat(STR(47), t.name), STR(48))); break; }
       t.hp = Math.max(1, Math.min(t.maxHp, Math.floor(Math.min(power, 100) * t.maxHp / 100) + Math.floor(Math.random() * 7) - 3));
-      await flash(t.name + STR(46));
+      await flash(cat(t.name, STR(46)));
       break;
   }
 }
 // 0x429B7B : guérit paralysie, mutisme, confusion et sommeil (bits 1 à 4), un message d'une seconde par état
 async function purify(t) {
-  if (!(t.state & 0x1e)) { await flash(t.name + STR(67)); return; }
-  const lines = [[2, 35], [4, 38], [8, 41], [0x10, 44]].filter(([b]) => t.state & b).map(([, k]) => t.name + ' ' + STR(k));
+  if (!(t.state & 0x1e)) { await flash(cat(t.name, STR(67))); return; }
+  const lines = [[2, 35], [4, 38], [8, 41], [0x10, 44]].filter(([b]) => t.state & b).map(([, k]) => cat(t.name, STR(k)));
   t.state &= ~0x1e;
   await flash(lines.join('\n'), 1);
 }
@@ -2254,6 +2261,9 @@ $('bankFile').addEventListener('change', async e => {
   cv.focus();
 });
 initBank();
+// Option « Textes en français » : gardée d'une visite à l'autre
+$('fr').checked = localStorage.getItem('rpg95-fr') !== '0';
+$('fr').addEventListener('change', () => { localStorage.setItem('rpg95-fr', $('fr').checked ? '1' : '0'); cv.focus(); });
 $('dir').addEventListener('change', e => { if (e.target.files.length) openFolder(e.target.files); });
 $('view').addEventListener('dragover', e => e.preventDefault());
 $('view').addEventListener('drop', async e => { e.preventDefault(); const f = await RPG95.filesFromDrop(e); if (f.length) openFolder(f); });

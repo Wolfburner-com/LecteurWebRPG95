@@ -960,7 +960,8 @@ async function screenEffect(n, color, store) {
     if (changed && n !== 4) await palFade(prev, color, 5);
     G.pal = color.slice(); showFrame();
   }
-  if (store) G.palStore = color.slice();         // 0x419FA9 : mémorisée pour les prochains rechargements
+  // 0x419F55 → 0x419FA9 : seuls les changements de palette (4, 5, 7) mémorisent leur couleur ; éclairs et tremblements non
+  if (store && (n === 4 || n === 5 || n === 7)) G.palStore = color.slice();
 }
 // ---------- Dessin des fenêtres ----------
 // Deux styles, selon l'option du projet (0x46A24C) : fond noir transparent bordé de blanc, texte blanc ombré ;

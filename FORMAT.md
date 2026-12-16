@@ -284,7 +284,7 @@ Les effets sans attente dépendaient de la vitesse de la machine : le lecteur le
 | 6 | éclair en fondu : vers la couleur en 3 étapes, puis retour immédiat à la palette en cours |
 
 Les noms de l'éditeur (Flash1, Flash2, Flash3, Tremor, Quake, —, InstantPalChang, FastPalChange, DelyedPalChng) ne suivent pas cet ordre ❓. Wolf : effet 6 à 150 % pour les éclairs de l'orage (événement 68), effet 3 (événement 61).
-La couleur est mémorisée (+0x800) et remise d'un coup à chaque rechargement de la palette (0x4352A6(1) : retour à la carte après une image sur fond noir, fin de combat, etc.).
+Seuls les effets 4, 5 et 7 mémorisent leur couleur (0x419F55 → 0x419FA9 ; les éclairs, le tremblement et -1 sautent directement à la fin) ✅. La couleur est mémorisée (+0x800) et remise d'un coup à chaque rechargement de la palette (0x4352A6(1) : retour à la carte après une image sur fond noir, fin de combat, etc.).
 
 **Vérifié sur une vidéo du jeu original (intro de Wolf, 30 i/s)** : chaque éclair (effet 6, 150 %) monte par pas de `(fin − début) / 6` toutes les ~33 ms (sol de la carte 16 : 136 → 146 → 155 → 164 → 172 → 184), puis revient d'un coup ; le noir autour de la carte ne bouge pas (entrée 1 de la palette, hors 10–245).
 

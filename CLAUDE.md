@@ -54,7 +54,8 @@ Langue du projet, des commentaires et de l'interface : **français**.
   - [x] musiques et bruitages de l'exe (commandes 6, 21, 32, 49, musiques système, combats, sauvegardes), synthé General MIDI simple
   - [x] banques d'échantillons : gm.dls de Windows (choisi par le joueur, gardé dans le navigateur) ou SoundFont 2
   - [x] banque libre servie avec le lecteur : GeneralUser GS 2.0.3 dans `sons/banque.sf2`
-  - [ ] vibrato et enveloppe de hauteur des banques ; auberge
+  - [x] enveloppe de hauteur des SF2 (instruments accordés par elle, ex. l'ocarina de GeneralUser GS)
+  - [ ] vibrato (LFO), filtre et modulateurs des banques ; auberge
 
 ## Points connus
 - Les noms de fichiers sont insensibles à la casse (`mchip0.bmp` / `MCHIP0`), et certains chemins sont absolus (`C:\RPG95\Wolf\x.mid`) : ne garder que le nom.

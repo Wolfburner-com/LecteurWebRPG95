@@ -378,7 +378,11 @@ const SON = (() => {
             gain: Math.pow(10, -0.4 * add(48) / 200),                     // atténuation en centibels (× 0,4 comme les synthés courants)
             pan: Math.max(-1, Math.min(1, add(17) / 500)),
             tc: { delay: add(33, -12000), attack: add(34, -12000), hold: add(35, -12000), decay: add(36, -12000), release: add(38, -12000) },
-            sustain: Math.pow(10, -Math.max(0, add(37)) / 200), mod: [], dbRange: 100,
+            sustain: Math.pow(10, -Math.max(0, add(37)) / 200), mod: [], dbRange: 100, keyHold: add(39), keyDecay: add(40),
+            // Enveloppe de modulation vers la hauteur : certains instruments sont accordés bas (accord grossier −7)
+            // et remontés par elle (+700 cents) : sans elle, ils jouent faux
+            menv: add(7) ? { pitch: add(7), delay: add(25, -12000), attack: add(26, -12000), hold: add(27, -12000), decay: add(28, -12000),
+              sustain: 1 - Math.max(0, Math.min(1000, add(29))) / 1000, release: add(30, -12000), keyHold: add(31), keyDecay: add(32) } : null,
           });
         }
       }
@@ -494,6 +498,13 @@ const SON = (() => {
         if (g.cancelAndHoldAtTime) g.cancelAndHoldAtTime(t); else { g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); }
         g.setTargetAtTime(0, t, Math.max(0.003, v.sampled ? r / 11 : r / 4));   // DLS : −96 dB en r, linéaire en dB
         v.srcs.forEach(s => s.stop(t + Math.min(r, 8) + 0.05));
+        if (v.menv && !fast) {                             // relâchement de l'enveloppe de hauteur
+          // Le séquenceur annonce la fin de note jusqu'à 0,2 s d'avance : sans point posé à t, la rampe partirait du
+          // dernier point (fin de l'attaque) et toute la note glisserait vers le bas
+          const o = v.menv.cs.offset, x = v.menv.at(t);
+          o.cancelScheduledValues(t); o.setValueAtTime(x, t);
+          o.linearRampToValueAtTime(0, t + v.menv.r * x);
+        }
       } catch (e) {}
       const i = this.voices.indexOf(v); if (i >= 0) this.voices.splice(i, 1);
     }
@@ -516,6 +527,24 @@ const SON = (() => {
         // Enveloppe de volume : retard, attaque linéaire, maintien, déclin linéaire en dB jusqu'au palier
         const tc = { ...r.tc };
         for (const [src2, dst, sc] of r.mod) { const x = (src2 === 3 ? key : vel) / 128 * sc / 65536; if (dst === 0x207) tc.decay += x; else if (dst === 0x206) tc.attack += x; }
+        if (r.keyHold) tc.hold += r.keyHold * (60 - key);
+        if (r.keyDecay) tc.decay += r.keyDecay * (60 - key);
+        let menv = null;
+        if (r.menv) {                                      // SF2 : enveloppe de modulation (0 → 1 → palier) × cents
+          const m = r.menv, cs = c.createConstantSource(), mg = c.createGain(), o = cs.offset;
+          mg.gain.value = m.pitch; cs.connect(mg); mg.connect(src.detune);
+          const md = tc2s(m.delay), ma = Math.max(0.001, tc2s(m.attack)), mh = tc2s(m.hold + m.keyHold * (60 - key)), mdec = tc2s(m.decay + m.keyDecay * (60 - key));
+          o.setValueAtTime(0, t);
+          if (md > 0) o.setValueAtTime(0, t + md);
+          o.linearRampToValueAtTime(1, t + md + ma);
+          if (mh > 0) o.setValueAtTime(1, t + md + ma + mh);
+          if (m.sustain < 1) o.linearRampToValueAtTime(m.sustain, t + md + ma + mh + Math.max(0.001, mdec) * (1 - m.sustain));
+          cs.start(t);
+          const tA = t + md, tB = tA + ma, tH = tB + mh, tD = tH + Math.max(0.001, mdec) * (1 - m.sustain);
+          // valeur de l'enveloppe à l'instant u (pour partir du bon niveau au relâchement)
+          const at = u => u <= tA ? 0 : u < tB ? (u - tA) / ma : u <= tH ? 1 : u < tD ? 1 - (1 - m.sustain) * (u - tH) / (tD - tH) : m.sustain;
+          menv = { cs, r: Math.max(0.001, tc2s(m.release)), at };
+        }
         const delay = tc2s(tc.delay), att = Math.max(0.001, tc2s(tc.attack)), hold = tc2s(tc.hold), dec = tc2s(tc.decay), rel = Math.max(0.01, tc2s(tc.release));
         const peak = Math.max(1e-5, 0.45 * r.gain * Math.pow(vel / 127, 2)), g = env.gain;
         g.setValueAtTime(0, t);
@@ -529,9 +558,9 @@ const SON = (() => {
         src.start(t);
         if (!r.loop) src.stop(t + delay + att + hold + s.data.length / s.rate / src.playbackRate.value + 0.05);
         else if (r.sustain <= 1e-4) src.stop(th + dec + 0.05);
-        const voice = { ch: n, key, env, srcs: [src], det: [0], r: rel, sampled: true, loop: !!r.loop, group: r.group };
+        const voice = { ch: n, key, env, srcs: [src], det: [0], r: rel, sampled: true, loop: !!r.loop, group: r.group, menv };
         src.i = 0;
-        src.onended = () => { const i = this.voices.indexOf(voice); if (i >= 0) this.voices.splice(i, 1); };
+        src.onended = () => { const i = this.voices.indexOf(voice); if (i >= 0) this.voices.splice(i, 1); if (menv) try { menv.cs.stop(); } catch (e) {} };
         this.voices.push(voice);
       }
     }

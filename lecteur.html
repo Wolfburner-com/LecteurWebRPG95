@@ -918,7 +918,7 @@ async function say(text, sec) {
 // 13 PM rendus, bit 1 (paralysie, confusion) et bit 0 (poison) des états guéris.
 async function cmdInn(c, run) {
   const text = run.data.strings[c.p1] || '', price = c.p2;
-  await say(`${textLine(text, 0)}(Cost ${price} ${G.rpg.goldUnit})`, 0.1);
+  await say(cat(textLine(text, 0), TX(`(Cost ${price} ${G.rpg.goldUnit})`, `(Prix : ${price} ${G.rpg.goldUnit})`)), 0.1);   // exe : « %s(Cost %d %s) »
   const k = await choose([STR(112), STR(113)], 100);       // « Rester / Ne pas rester »
   closeMessage();
   if (k !== 0) { await flash(textLine(text, 2), 1); closeMessage(); return; }
@@ -962,7 +962,7 @@ async function cmdShop(c, run) {
     if (buy) { for (let i = 0; i < 100; i++) if (stock[i] === 'X' && G.items[i]) ids.push(i); }
     else for (let i = 0; i < 100; i++) if (G.inventory[i] > 0 && G.items[i]) ids.push(i);   // 0x426B6E(8) : tout l'inventaire
     if (!ids.length) { closeMessage(); await notice(buy ? STR(106) : STR(90)); continue; }
-    await say(`${buy ? STR(103) : STR(104)} (Money${buy ? ' ' : ':'}${G.gold} ${G.rpg.goldUnit})`, 0.1);
+    await say(`${buy ? STR(103) : STR(104)} ` + TX(`(Money${buy ? ' ' : ':'}${G.gold} ${G.rpg.goldUnit})`, `(Prix : ${G.gold} ${G.rpg.goldUnit})`), 0.1);
     // liste 0x41072B en (200, 102), 240 de large, 10 lignes par page : nom et prix (moitié à la vente, 0x426FB9)
     const w = menuWin({ x: 200, y: 102, w: 240, rows: 10, paged: true,
       items: ids.map(i => [G.items[i].name, String(buy ? s16(G.items[i].a) : Math.trunc(s16(G.items[i].a) / 2))]) });
@@ -1467,7 +1467,7 @@ async function openMenu() {
 async function menuMain() {
   const chars = partyChars();
   // 0x423709(3) : rubriques 0-4 de STRINGS.DAT, puis « System » ; « Ordre » est masqué s'il n'y a qu'un personnage
-  const main = menuWin({ x: 40, y: 110, w: 460, items: [STR(0), STR(1), STR(2), STR(3), STR(4), 'System'] });
+  const main = menuWin({ x: 40, y: 110, w: 460, items: [STR(0), STR(1), STR(2), STR(3), STR(4), TX('System', 'Système')] });
   if (chars.length < 2) main.hidden.add(4);
   for (;;) {
     const k = await pick(main);
@@ -1484,7 +1484,7 @@ async function menuMain() {
 async function pickChar(withMp) {
   const chars = partyChars();
   const w = menuWin({ x: 80, y: 105, w: withMp ? 252 : 160,
-    items: chars.map(c => withMp ? [c.name, `MP ${String(c.mp).padStart(4)} / ${String(c.maxMp).padStart(4)}`] : c.name) });
+    items: chars.map(c => withMp ? [c.name, `${TX('MP', 'PM')} ${String(c.mp).padStart(4)} / ${String(c.maxMp).padStart(4)}`] : c.name) });
   const k = await pick(w);
   if (k < 0) { closeWin(w); return null; }
   G.charWin = w;                         // reste affichée derrière la fenêtre suivante (captures du jeu original)
@@ -1506,9 +1506,11 @@ async function menuStatus() {
 function drawStatus(w) {
   const c = w.ch, x = w.x, y = w.y + 13, R = (t, rx, ry) => { ui.textAlign = 'right'; drawText(String(t), rx, ry); ui.textAlign = 'left'; };
   const st = c.hp <= 0 ? STR(26) : c.state ? STR(21 + Math.log2(c.state & -c.state)) : STR(20);
-  drawText(c.name, x + 32, y); drawText(`Level ${c.level}`, x + 210, y); drawText(st, x + 284, y);
-  const rows = [['Hp:', c.hp, c.maxHp], ['Mp:', c.mp, c.maxMp], ['EXP:', c.exp], ['Level Up:', c.level >= 100 ? '-----' : c.level * c.level * 10 - c.exp],
-                ['Int.:', c.int], ['Attack:', c.atk], ['Defens:', c.dfn], ['Speed:', c.speed]];
+  drawText(c.name, x + 32, y); drawText(`${TX('Level', 'Niveau')} ${c.level}`, x + 210, y); drawText(st, x + 284, y);
+  const fr = $('fr').checked, L = fr ? ['PV :', 'PM :', 'EXP :', 'Niv. suivant :', 'Int. :', 'Attaque :', 'Défense :', 'Vitesse :']
+    : ['Hp:', 'Mp:', 'EXP:', 'LEVEL UP:', 'Int.:', 'Attack:', 'Defenc:', 'Speed:'];   // 0x4644E3…
+  const rows = [[L[0], c.hp, c.maxHp], [L[1], c.mp, c.maxMp], [L[2], c.exp], [L[3], c.level >= 100 ? '-----' : c.level * c.level * 10 - c.exp],
+                [L[4], c.int], [L[5], c.atk], [L[6], c.dfn], [L[7], c.speed]];
   rows.forEach(([l, a, b], i) => {
     const ry = y + 20 * (i + 1);
     R(l, x + 103, ry);
@@ -1562,19 +1564,31 @@ async function itemEffect(it, ch) {
   if (ch.hp <= 0 && type !== 10) { await flash(STR(65)); return; }           // inconscient (0x42861A : STRINGS[65])
   let msg = '';
   switch (type) {
-    case 6: { const o = ch.hp; ch.hp = Math.min(ch.hp + v, ch.maxHp); msg = o === ch.hp ? cat(ch.name, STR(67)) : `${ch.name}'s Hp Up!!!`; break; }
-    case 7: { const o = ch.mp; ch.mp = Math.min(ch.mp + v, ch.maxMp); msg = o === ch.mp ? cat(ch.name, STR(67)) : `${ch.name}'s Mp Up!!!`; break; }
-    case 8: msg = ch.name + ((ch.state & 1) ? STR(32) : STR(67)); ch.state &= ~1; break;
+    case 6: { const o = ch.hp; ch.hp = Math.min(ch.hp + v, ch.maxHp); msg = o === ch.hp ? cat(ch.name, STR(67)) : TX(`${ch.name}'s Hp Up!!!`, `${ch.name} récupère des PV !`); break; }
+    case 7: { const o = ch.mp; ch.mp = Math.min(ch.mp + v, ch.maxMp); msg = o === ch.mp ? cat(ch.name, STR(67)) : TX(`${ch.name}'s Mp Up!!!`, `${ch.name} récupère des PM !`); break; }
+    case 8: msg = cat(ch.name, (ch.state & 1) ? STR(32) : STR(67)); ch.state &= ~1; break;
     case 9: await purify(ch); return;                       // remède : guérit paralysie, mutisme, confusion, sommeil (0x4287A6)
     case 10:                                                  // réveil : PV = PV max × valeur % (au moins 1)
       if (ch.hp > 0) { msg = cat(ch.name, STR(67)); break; }
       ch.hp = Math.max(1, Math.floor(ch.maxHp * Math.min(v, 100) / 100)); ch.state = 0; msg = cat(ch.name, STR(46)); break;
-    default: {                                                // 11-17 : caractéristique augmentée de « valeur »
-      const f = { 11: 'maxHp', 12: 'maxMp', 13: 'pw', 14: 'def', 15: 'int', 16: 'speed', 17: 'luck' }[type];
-      const lab = { 11: 'Max Hp', 12: 'Max Mp', 13: 'Pw', 14: 'Atak', 15: 'Int.', 16: 'Speed', 17: 'Lu' }[type];
+    default: {                                                // 11-17 : caractéristique augmentée de « valeur » (0x4288E6)
+      const fr = $('fr').checked, f = { 11: 'maxHp', 12: 'maxMp', 13: 'pw', 14: 'def', 15: 'int', 16: 'speed', 17: 'luck' }[type];
+      const lab = (fr ? { 11: 'PV max', 12: 'PM max', 13: 'Force', 14: 'Attaque', 15: 'Int.', 16: 'Vitesse', 17: 'Chance' }
+                      : { 11: 'Max Hp', 12: 'Max Mp', 13: 'Pw', 14: 'Atak', 15: 'Int.', 16: 'Speed', 17: 'Lu' })[type];
       ch[f] = Math.max(0, Math.min(ch[f] + v, 9999));
+      msg = fr ? `${ch.name} : ${lab} +${v} pts` : `${ch.name} ${lab} increased by ${v} pts.`;
+      // ce qui en découle, avec une ligne de plus (0x42891B…) : force → attaque ; « Atak » → défense et PV max (× 10) ;
+      // intelligence → PM max (× 10). L'attaque et la défense sont recalculées avec l'équipement (0x42D11A).
+      if (type === 13) msg += fr ? `\nPuis.Att +${v}` : `\nAttack Power increased ${v}`;
+      if (type === 14) {
+        msg += fr ? `\nPuis.Déf +${v}\nPV max +${10 * v} pts` : `\nDefence Power inreased ${v}!\nMax Hp increased by ${10 * v} pts.`;
+        ch.maxHp = Math.max(1, Math.min(ch.maxHp + 10 * v, 9999));
+      }
+      if (type === 15) {
+        msg += fr ? `\nPM max +${10 * v} pts` : `\nMax Mp increased by ${10 * v} pts.`;
+        ch.maxMp = Math.max(0, Math.min(ch.maxMp + 10 * v, 9999));
+      }
       recalc(ch);
-      msg = `${ch.name} ${lab} increased by ${v} pts.`;
     }
   }
   await flash(msg);
@@ -1597,9 +1611,18 @@ async function menuEquip() {
     const old = ch.equip[s], nu = ids[k];
     if (old >= 0) G.inventory[old]++;
     G.inventory[nu]--;
+    const val = i => i >= 0 && G.items[i] ? G.items[i].c : 0, before = s === 0 ? ch.atk : s === 4 ? val(old) : ch.dfn;
     ch.equip[s] = nu;
     recalc(ch);
     await flash(`${ch.name} ${G.items[nu].name} ${STR(120)}`);
+    // 0x426A34 : puis la caractéristique concernée, si elle a changé (arme : attaque ; accessoire : défense magique,
+    // la valeur de l'objet ; sinon : défense), 1 × le délai des messages (0x42DB5D)
+    const after = s === 0 ? ch.atk : s === 4 ? val(nu) : ch.dfn;
+    if (after !== before) {
+      const fr = $('fr').checked, lab = fr ? ['Attaque', 'Déf. magique', 'Défense'][s === 0 ? 0 : s === 4 ? 1 : 2] : ['Attack', 'MagicDefnc', 'Defenc'][s === 0 ? 0 : s === 4 ? 1 : 2];
+      await flash(fr ? `${lab} : ${after > before ? '+' : '-'}${Math.abs(after - before)} pts`
+        : after > before ? `${lab} increased by ${after - before} pts` : `${lab} decreased by ${before - after} pts.`, 1);
+    }
   }
   closeWin(slots); closeCharWin();
 }
@@ -1744,7 +1767,7 @@ async function menuOrder() {
 
 // System (0x423709(4)) : Save Game, Load Game, Screen Mode, Version, Exit
 async function menuSystem() {
-  const w = menuWin({ x: 80, y: 105, w: 200, items: ['Save Game', 'Load Game', 'Screen Mode', 'Version', 'Exit'] });
+  const w = menuWin({ x: 80, y: 105, w: 200, items: $('fr').checked ? ['Sauvegarder', 'Charger', "Mode d'écran", 'Version', 'Quitter'] : ['Save Game', 'Load Game', 'Screen Mode', 'Version', 'Exit'] });
   // 0x427565 : « Save Game » grisé si la sauvegarde libre n'est pas permise, ou pendant un trajet imposé au héros
   if (!saveAllowed() || G.hero.routeMode !== 0x1c) w.disabled.add(0);
   const k = await pick(w);
@@ -1885,12 +1908,12 @@ async function loadGame() {
   let s;
   if (RPG95.cstr(bytes.subarray(0, 30)) === 'RPGMakr95') {   // sauvegarde du jeu original (en-tête de 0x424576)
     try { s = originalSave(bytes); } catch (e) { console.error(e); s = null; }
-    if (!s) { await notice("Can't read this file!!!"); return false; }
+    if (!s) { await notice(TX("Can't read this file!!!", 'Impossible de lire ce fichier !!!')); return false; }
     await applySave(s);
     return true;
   }
   try { s = JSON.parse(RPG95.dec.decode(bytes)); } catch (e) { s = null; }
-  if (!s || s.format !== SAVE_FORMAT) { await notice("Can't read this file!!!"); return false; }   // 0x424AE9
+  if (!s || s.format !== SAVE_FORMAT) { await notice(TX("Can't read this file!!!", 'Impossible de lire ce fichier !!!')); return false; }   // 0x424AE9
   if (s.game !== G.rpg.title) { await notice('Cette sauvegarde est celle d\'un autre jeu.'); return false; }
   await applySave(s);
   return true;

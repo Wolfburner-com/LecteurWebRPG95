@@ -62,6 +62,7 @@ function drawBattle() {
     ctx.drawImage(m.pic, m.x, m.y + m.dy);
     ctx.globalAlpha = 1;
   }
+  if (b.anim) for (const l of b.anim) ctx.drawImage(l.img, l.sx, 0, 128, 128, l.x, l.y, 128, 128);
   tintDirect();
 }
 function tintDirect() {
@@ -117,6 +118,116 @@ async function monsterVanish(m) {               // 0x427DD3 : le monstre dispara
   m.gone = true; showFrame();
 }
 
+// ---------- Animations des coups et des magies (anm*.bmp) ----------
+// Les 100 animations ne sont pas dans les données du jeu : l'exe les construit au démarrage (0x42A34B) à partir de
+// tables fixes. Chaque image anmNN.bmp est une bande d'images de 128 × 128 ; par fichier (jeu + 0x2C0A + n° × 24) :
+// placement (−1 au hasard, −2 centré sur le monstre, −3 au-dessus, −4 calé en bas), nombre de passages, départ au
+// hasard (−1) et bruitage.
+const ANM_POS = [-2, -2, -4, -1, -4, -4, -1, -3, -3, -3, -3, -1, -1, -2, -4, -4, -2, -2, -2, -2, -2, -3, -2, -1, -2, -2, -2, -2, -4, -4, -2, -3, -2, -4, -2, -3, -1, -3, -3, -2, -4, -2];   // 0x462AF0
+const ANM_LOOPS = [1, 1, 1, 2, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 2, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 2, 2, 1, 1, 1, 1, 2, 2, 1, 1, 1, 1];   // 0x462B98
+const ANM_RAND = [0, -1, 0, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, -1, -1, -1, 0, 0, 0, -1, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1];   // 0x462C40
+const ANM_SE = [0, 18, 19, 15, 16, 28, 24, 32, 21, 23, 22, 8, 8, 25, 48, 48, 48, 52, 33, 27, 29, 14, 43, 3, 34, 18, 33, 52, 16, 16, 16, 46, 46, 46, 46, 34, 25, 46, 13, 8, 18, 2];   // 0x462A48
+const ANM_FILES = [1, 40, 4, 2, 35, 6, 7, 5, 8, 10, 29, 9, 11, 12, 36, 13, 21, 20, 27, 32, 16, 16, 15, 14, 30, 28, 3, 2, 35, 6, 7, 5, 23, 10, 29, 9,
+  11, 12, 36, 13, 21, 20, 27, 32, 16, 16, 15, 14, 19, 22, 34, 18, 24, 26, 20, 20, 20, 14, 33, 16, 31, 14, 14, 14, 37, 37];   // 0x462CE8 : fichier de l'animation n (n mod 66)
+// Bruitages (SYS\SE), table de noms en 0x461AEC
+const SE_NAMES = ['flamer', 'sword', 'metal', 'sword3', 'arrowhit', 'ropewhip', 'fastarw', 'kyudo', 'ninjahit', 'shot1', 'knock', 'punch', 'whack',
+  'banger', 'boom', 'noizehit', 'snarehit', 'powerup', 'electro', 'bomb', 'explos3', 'electrix', 'thunder', 'thunder2', 'monster', 'monster2', 'crunch',
+  'magic', 'paku', 'sludge', 'arrrg', 'monster3', 'swordhai', 'glsmash', 'mizu', 'close', 'creak', 'creak2', 'creakdoa', 'doashut3', 'doorshut',
+  'footstep', 'footstp3', 'latch', 'obakedoa', 'warpout', 'wibble', 'hitpoint', 'healer', 'refresh1', 'zap64', 'zapper', 'error'];
+function seLog(k) { if (G.battle) G.battle.lastSE = SE_NAMES[k] + '.wav'; }   // bruitage : étape 5
+// Une animation (jeu + 0x4FA + n × 100) : 10 couches pour 24 ≤ n < 48, sinon 1 ; 100 ms par image (1 ms pour le coup
+// d'arme, n° 99) ; durée minimale 10 images si une couche part au hasard, sinon 3 ; effet d'écran quand elle vise l'équipe
+function animRecord(n) {
+  const count = n >= 24 && n < 48 ? 10 : 1, file = n === 99 ? 0 : ANM_FILES[n % 66];
+  let effect, color;
+  if (n < 48) {
+    const k = n % 24;
+    [effect, color] = k < 4 ? [6, [180, 0, 0, 0]] : k < 8 ? [6, [0, 0, 180, 0]] : k < 12 ? [1, [180, 180, 0, 0]]
+      : k < 16 ? [1, [180, 180, 180, 0]] : k < 20 ? [6, [130, 0, 0, 0]] : [6, [180, 180, 180, 0]];
+  } else [effect, color] = n <= 56 ? [1, [130, 130, 130, 1]] : [6, [180, 180, 180, 0]];
+  return { count, files: new Array(count).fill(file), total: ANM_RAND[file] === -1 && count > 1 ? 10 : 3, delay: n === 99 ? 1 : 100, effect, color };
+}
+// N° d'animation d'une magie (0x42A66B) : donné dans l'ordre des magies selon leur type (type 0 : 0 à 19 en boucle,
+// type 1 : 24 à 47, type 11 : 20 à 23, type 12 : 44 à 48, types 2 à 10 : type + 46, types 13 à 21 : type + 44),
+// ajouté au mot haut du premier mot de la magie
+function magicAnim(id) {
+  if (!G.magicAnims) {
+    let c0 = 0, c1 = 24, c11 = 20, c12 = 44;
+    G.magicAnims = G.magic.map(m => {
+      const t = m.a;
+      let n;
+      if (t === 0) { n = c0++; if (c0 >= 20) c0 = 0; }
+      else if (t === 1) { n = c1++; if (c1 >= 48) c1 = 24; }
+      else if (t === 11) { n = c11++; if (c11 >= 24) c11 = 20; }
+      else if (t === 12) { n = c12++; if (c12 > 48) c12 = 44; }
+      else n = t <= 10 ? t + 46 : t + 44;
+      return (m.b | n) & 0xffff;
+    });
+  }
+  return G.magicAnims[id] || 0;
+}
+// anmNN.bmp, couleur transparente = le pixel en haut à gauche (0x4176FC avec −1)
+async function anmImage(f) {
+  if (!G.anmCache) G.anmCache = new Map();
+  if (!G.anmCache.has(f)) {
+    const file = G.folder.get(`anm${String(f).padStart(2, '0')}.bmp`);
+    let c = null;
+    if (file) {
+      const img = await RPG95.loadImage(file), g = img.getContext('2d'), im = g.getImageData(0, 0, img.width, img.height), d = im.data;
+      const [r, gg, bb] = [d[0], d[1], d[2]];
+      for (let i = 0; i < d.length; i += 4) if (d[i] === r && d[i + 1] === gg && d[i + 2] === bb) d[i + 3] = 0;
+      g.putImageData(im, 0, 0); c = img;
+    }
+    G.anmCache.set(f, c);
+  }
+  return G.anmCache.get(f);
+}
+// Jouer une animation (0x42A760) : target = n° du monstre visé, ou −1 pour une couche par monstre (0 à 9) ;
+// actor = combattant qui agit (+100 pour un monstre) : une couche posée sur lui est décalée de 30 px vers le bas
+async function playAnim(n, target, actor) {
+  const b = G.battle, rec = animRecord(n), layers = [];
+  let maxT = rec.total, k = target === -1 ? 0 : target;
+  for (let i = 0; i < rec.count; i++) {
+    const f = rec.files[i], img = await anmImage(f);
+    if (!img) { log(`<b>Fichier introuvable</b> : anm${String(f).padStart(2, '0')}.bmp`); return; }   // 0x42294F
+    const frames = Math.max(1, Math.trunc(img.width / 128)), total = frames * ANM_LOOPS[f];
+    let mode = ANM_POS[f], x = 0, y = 0, ok = true;
+    if (rec.count === 1 && mode === -1) mode = -2;
+    if (mode === -1) { y = rnd(120) + 120; x = rnd(512); }
+    else {
+      const m = b.mons[k];
+      if (!m || m.hp <= 0 || !m.pic) ok = false;
+      else {
+        const w = m.pic.width, h = m.pic.height;
+        x = m.x + Math.trunc((w - 128) / 2);
+        y = mode === -2 ? m.y + Math.trunc((h - 128) / 2) : mode === -3 ? m.y - 32 : m.y + h + 8 - 128;
+        x = Math.max(0, Math.min(SCREEN_W - 128, x)); y = Math.max(0, Math.min(SCREEN_H - 128, y));
+        if (k === actor - 100) y += 30;
+      }
+      if (target === -1) k = (k + 1) % 10;
+    }
+    maxT = Math.max(maxT, total);
+    let start = ANM_RAND[f];
+    if (start === -1) start = i === 0 ? 0 : i === rec.count - 1 ? maxT - total : rnd(maxT - total + 1);
+    layers.push({ img, frames, total, x, y, ok, start, se: ANM_SE[f] });
+  }
+  for (let t = 0; t <= maxT; t++) {
+    b.anim = [];
+    if (t < maxT) {
+      let se = false;
+      for (const l of layers) {
+        const f = t - l.start;
+        if (!l.ok || f < 0 || f >= l.total) continue;
+        if (f === 0 && !se) { seLog(l.se); se = true; }
+        b.anim.push({ img: l.img, sx: (f % l.frames) * 128, x: l.x, y: l.y });
+      }
+    }
+    showFrame();
+    await busyWait(rec.delay);
+  }
+  b.anim = null;
+}
+
 // ---------- Coups ----------
 // Dégâts (0x427976) : bruit punch.wav (étape 5) ; l'équipe : tremblement ; un monstre : clignote ; message ; PV ;
 // à 0 PV, inconscient (équipe) ou battu (monstre : EXP, or, peut-être un objet, puis il disparaît)
@@ -158,7 +269,15 @@ async function battleMagic(A, id, t, fromItem, zone) {
     if (m.c > A.mp) { await bmsg(STR(62), 0.5); return; }
     A.mp -= m.c;
   }
-  // Animation : anm*.bmp sur les monstres (0x42A760) ⬜ ; sur l'équipe, effet d'écran de l'animation ⬜
+  // Animation (0x428C6C) : sur les monstres, les images anm*.bmp (tous pour les types 1 et 12) ; sur l'équipe,
+  // le bruitage et l'effet d'écran de l'animation
+  const n = magicAnim(id), actor = A.isMon ? 100 + b.mons.indexOf(A) : partyChars().indexOf(A);
+  if (t >= 100) await playAnim(n, type === 12 || type === 1 ? -1 : t - 100, actor);
+  else {
+    const r = animRecord(n);
+    if (type !== 20 && type !== 21) seLog(ANM_SE[r.files[0]]);
+    await screenEffect(r.effect, r.color);
+  }
   await busyWait(200);
   if (type === 20 || type === 21) {                           // 0x429A98 : téléportation ou fuite hors du combat
     if (b.noEscape) { await bmsg(STR(63), 0.5); return; }
@@ -362,7 +481,7 @@ async function partyAct(b, i) {
   }
   if (rec.action === 0) {
     await bmsg(`${A.name}Attack`, 0.5);
-    // animation de l'arme sur le monstre (0x42A760) ⬜
+    if (rec.target >= 100) await playAnim(99, rec.target - 100, 0);   // 0x42BF1F : animation n° 99 sur le monstre
     await hit(A, targetOf(rec.target), 0);
   } else if (rec.action === 1) await battleMagic(A, rec.magic, rec.target, false, rec.zone);
   else if (rec.action === 2) await battleItem(A, rec.item, rec.target);
@@ -405,6 +524,7 @@ async function monsterAct(b, k) {
     for (let n = 0; n < (act === 3 ? 2 : 1) && T; n++) {
       if (n && T.hp <= 0) break;
       await bmsg(n ? STR(126) : `${M.name} hit!!`, 0.5);
+      if (T.isMon) await playAnim(99, b.mons.indexOf(T), 100 + k);   // 0x42C48D : monstre confus qui frappe un monstre
       await hit(M, T, act);
     }
     await monsterStep(M, true);

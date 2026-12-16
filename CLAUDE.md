@@ -44,10 +44,10 @@ Langue du projet, des commentaires et de l'interface : **français**.
   - [x] lire les .sav du jeu original (sauf à bord d'un véhicule)
   - [x] magies hors combat (soins, états, réveil) et parchemins
   - [x] téléportation et fuite (champs magiques, commandes 34 et 45), objets de type 9
-- [ ] Étape 4 : combats (formules exactes reprises de l'exe)
+- [x] Étape 4 : combats (formules exactes reprises de l'exe)
   - [x] données (CHARA.DAT, EPARTY.DAT, MONSTPIC.DAT, décors), commande 4, rencontres aléatoires par zone
   - [x] écran, commandes, ordre des tours, coups, magies, objets, fuite, Auto Battle, victoire, niveaux, défaite
-  - [ ] animations des armes et des magies (anm*.bmp)
+  - [x] animations des armes et des magies (anm*.bmp, tables fixes de l'exe)
 - [ ] Étape 5 : musique MIDI (synthé intégré) et bruitages WAV
 
 ## Points connus

@@ -44,6 +44,7 @@
       </select>
     </label>
     <label class="chk">Carte <select id="mapSel" disabled></select></label>
+    <label class="chk" title="Option du projet (réglages système du .RPG, bit 16 → 0x46A24C) : fenêtres noires transparentes, ou grises à la Windows 95"><input type="checkbox" id="transp"> Fenêtres transparentes</label>
     <label class="chk" title="Un clic sur la carte y place le héros"><input type="checkbox" id="clickTp"> Clic = téléporter</label>
   </header>
   <main id="view">
@@ -134,6 +135,7 @@ async function openFolder(list) {
   const sel = $('mapSel'); sel.innerHTML = '';
   for (const m of rpg.maps) if (m.type !== 2) sel.add(new Option(`${m.idx}. ${m.name}`, m.idx));
   sel.disabled = false;
+  $('transp').checked = !!(rpg.sysFlags & 0x10000);   // 0x41BE56 : option « fenêtres transparentes » du projet
   $('drop').style.display = 'none';
   $('log').innerHTML = '';
   await loadMap(rpg.start.map, rpg.start.x, rpg.start.y);
@@ -685,11 +687,26 @@ async function cmdPicture(c, run) {
   G.picture = { img: (fl & 2) ? RPG95.keyTransparent(img, true) : img, x, y, w, h, black: !!(fl & 4) };   // bit 2 : écran noir dessous
 }
 
-// ---------- Dessin des fenêtres (aspect ❓ : à comparer avec le jeu original) ----------
-const FONT = '16px "MS UI Gothic", Arial, sans-serif', LINE_H = 20;
+// ---------- Dessin des fenêtres ----------
+// Deux styles, selon l'option du projet (0x46A24C) : fond noir transparent bordé de blanc, texte blanc ombré ;
+// ou fenêtre grise en relief à la Windows 95, texte noir. Comparé aux captures du jeu original ;
+// l'opacité du fond transparent et la police exacte restent à confirmer ❓.
+const FONT = 'bold 16px Arial, Helvetica, sans-serif', LINE_H = 20, PAD_X = 13, PAD_Y = 11;
 function drawWindow(x, y, w, h) {
-  ctx.fillStyle = 'rgba(0, 0, 96, 0.92)'; ctx.fillRect(x, y, w, h);
-  ctx.strokeStyle = '#d8d8d8'; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+  if ($('transp').checked) {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.5)'; ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+  } else {
+    ctx.fillStyle = '#c0c0c0'; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = '#fff'; ctx.fillRect(x, y, w - 1, 1); ctx.fillRect(x, y, 1, h - 1);              // relief : clair en haut à gauche
+    ctx.fillStyle = '#808080'; ctx.fillRect(x + 1, y + h - 2, w - 2, 1); ctx.fillRect(x + w - 2, y + 1, 1, h - 2);
+    ctx.fillStyle = '#000'; ctx.fillRect(x, y + h - 1, w, 1); ctx.fillRect(x + w - 1, y, 1, h);        // ombre en bas à droite
+  }
+}
+function drawText(t, x, y) {
+  if ($('transp').checked) { ctx.fillStyle = '#000'; ctx.fillText(t, x + 1, y + 1); ctx.fillStyle = '#fff'; }
+  else ctx.fillStyle = '#000';
+  ctx.fillText(t, x, y);
 }
 function wrapLines(text, maxW) {
   const out = [];
@@ -709,16 +726,16 @@ function renderOverlay() {
   if (G.msg) {
     const m = G.msg;
     drawWindow(m.x, m.y, m.w, m.h);
-    ctx.fillStyle = '#fff';
-    wrapLines(m.text, m.w - 24).slice(0, 4).forEach((l, i) => ctx.fillText(l, m.x + 12, m.y + 8 + i * LINE_H));
+    wrapLines(m.text, m.w - 2 * PAD_X).slice(0, 4).forEach((l, i) => drawText(l, m.x + PAD_X, m.y + PAD_Y + i * LINE_H));
   }
   if (G.choice) {
     const ch = G.choice, w = Math.max(...ch.items.map(t => ctx.measureText(t).width)) + 48, h = ch.items.length * LINE_H + 16;
     const x = 100, y = 140;                           // arguments 0x64, 0x8C de 0x42DD9B ❓
     drawWindow(x, y, w, h);
     ch.items.forEach((t, i) => {
-      if (i === ch.sel) { ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(x + 6, y + 8 + i * LINE_H - 1, w - 12, LINE_H); }
-      ctx.fillStyle = '#fff'; ctx.fillText(t, x + 24, y + 8 + i * LINE_H);
+      if (i === ch.sel) { ctx.fillStyle = $('transp').checked ? 'rgba(255,255,255,0.3)' : '#000080'; ctx.fillRect(x + 6, y + 8 + i * LINE_H - 1, w - 12, LINE_H); }
+      drawText(t, x + 24, y + 8 + i * LINE_H);
+      if (i === ch.sel && !$('transp').checked) { ctx.fillStyle = '#fff'; ctx.fillText(t, x + 24, y + 8 + i * LINE_H); }   // sélection Windows : blanc sur bleu
     });
   }
   if (G.over) {

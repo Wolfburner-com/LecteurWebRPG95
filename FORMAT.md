@@ -34,7 +34,7 @@ Chaînes en Windows-1252. « ligne » = texte terminé par `\n` (lu par fgets).
 | 12 | → 0x46EBB4 : 3 × u32, musiques système (changées par la commande 50) ⬜ rôle exact |
 | 21 | → 0x46A270 : unité de l'or, code `$U` des messages ✅ (Wolf : « K.p. ») |
 | 4 | → 0x46A26C : quantité maximale d'un objet ✅ (Wolf : 99 ; borne de la commande 20) |
-| 4 | → 0x46A268 : bits 0-15 durée d'affichage d'un message, en dixièmes de seconde ✅ (Wolf : 20 = 2 s ; 0x430A9B) ; bits 16-31 drapeaux (bit 16 → 0x46A24C, bit 17 → 0x46A25C/60) ⬜ |
+| 4 | → 0x46A268 : bits 0-15 durée d'affichage d'un message, en dixièmes de seconde ✅ (Wolf : 20 = 2 s ; 0x430A9B) ; bit 16 → 0x46A24C : **fenêtres transparentes** ✅ (0x41BE56 ; fond noir transparent bordé de blanc, texte blanc ombré ; sinon fenêtres grises à la Windows 95 ; Wolf : oui, d'après les captures de l'utilisateur), bit 17 → 0x46A25C/60 ⬜ |
 | 0x1D28 | 8 personnages × 933 octets → 0x461D60 (voir plus bas) |
 | 200 | → 0x46A2C0 : inventaire de départ, 100 × u16 (nombre de chaque objet) ✅ (copié en 0x4228F2) |
 | 4 | → 0x46A388 : or de départ ✅ (0x42291D) |

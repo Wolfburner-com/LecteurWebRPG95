@@ -27,3 +27,7 @@ Thumbs.db
 
 # Configuration locale de Claude Code
 .claude/
+
+# Captures du jeu original (vidéos, images) : comparaison locale seulement
+captures/
+*.mp4

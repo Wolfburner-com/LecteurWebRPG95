@@ -284,7 +284,16 @@ Les effets sans attente dépendaient de la vitesse de la machine : le lecteur le
 | 6 | éclair en fondu : vers la couleur en 3 étapes, puis retour immédiat à la palette en cours |
 
 Les noms de l'éditeur (Flash1, Flash2, Flash3, Tremor, Quake, —, InstantPalChang, FastPalChange, DelyedPalChng) ne suivent pas cet ordre ❓. Wolf : effet 6 à 150 % pour les éclairs de l'orage (événement 68), effet 3 (événement 61).
-La couleur est mémorisée (+0x800) et remise d'un coup à chaque rechargement de la palette (0x4352A6(1) : retour à la carte après une image sur fond noir, fin de combat, etc.). Le lecteur épargne le noir et le blanc purs, à la place des couleurs système ❓.
+La couleur est mémorisée (+0x800) et remise d'un coup à chaque rechargement de la palette (0x4352A6(1) : retour à la carte après une image sur fond noir, fin de combat, etc.).
+
+**Vérifié sur une vidéo du jeu original (intro de Wolf, 30 i/s)** : chaque éclair (effet 6, 150 %) monte par pas de `(fin − début) / 6` toutes les ~33 ms (sol de la carte 16 : 136 → 146 → 155 → 164 → 172 → 184), puis revient d'un coup ; le noir autour de la carte ne bouge pas (entrée 1 de la palette, hors 10–245).
+
+## Palette de l'écran ✅
+
+Le jeu affiche en 256 couleurs. La palette de l'écran est celle de **CHARA.BMP** (0x4352A6 → 0x41752E, chemin `%s\CHARA.BMP` ; `BG01.BMP` en combat, quand +0xB79E ≠ 0). Toutes les images (tuiles mchip, personnages, images sans fond noir) prennent l'entrée la plus proche : sur la vidéo, le sol (185,165,141 dans mchip) s'affiche en (173,165,140) = entrée 85, le mur (221,203,179) en (214,198,173) = entrée 94. La mesure « la plus proche » (distance RVB au carré dans le lecteur) n'est pas vérifiée ❓ (égalités possibles).
+- Image avec le bit 2 (fond noir, 0x430FD7) : palette vers le noir en fondu (0x432042(5)) si l'écran était en état 0 ou 1, écran effacé, puis **la palette de l'image** est chargée telle quelle (0x41752E(…, 1)). Au retour à la carte (états 2 et -2 dans 0x41F4CD, ou commande 31 en état 2), fondu vers le noir puis palette de CHARA.BMP rechargée et teinte mémorisée remise (0x4352A6(1)).
+- Téléportation : la nouvelle carte est révélée à la fin de la téléportation elle-même (0x41F4B3), sauf si aucune carte n'était chargée (0x46A5E4 = -1, début de partie).
+- Transition « carte » de Wolf (n° 5, store horizontal) visible sur la vidéo : une ligne sur 16 toutes les ~60 ms (y = 160 puis y = 340 quatre étapes plus tard).
 Autres appels : 0x432042 (palette vers le noir, utilisé au retour à la carte depuis l'état 2 / -2), 0x431818 (retour à 100 % en fondu après l'auberge), 0x42CA01 (éclair rouge en combat).
 - **Touche d'action** (Entrée, Espace) : 0x421279, voir « Scripts ».
 

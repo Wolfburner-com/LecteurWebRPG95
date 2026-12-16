@@ -122,6 +122,7 @@ async function openFolder(list) {
   catch (e) { alert('Erreur de lecture du .RPG : ' + e.message); console.error(e); return; }
   const cf = folder.get('chara.bmp');
   const chara = cf ? RPG95.keyTransparent(await RPG95.loadImage(cf), true) : null;
+  const charaPal = cf ? await bmpPalette(cf) : null;   // 0x4352A6 : la palette de l'écran est celle de chara.bmp
   // Équipe de départ (0x4217FA) : personnages marqués « présents », dans l'ordre
   const party = [], partyIdx = [];
   let partyMask = 0;
@@ -135,7 +136,8 @@ async function openFolder(list) {
     script: null, wait: null, msg: null, choice: null, picture: null, refresh: false, over: false,
     scr: -1,                           // 0x2FFA : -1 début (noir), -2 début avec image, 0 carte, 1 image sur la carte, 2 image sur noir, 3 noir (carte à révéler)
     trans: null, sysTrans: rpg.sysTrans.slice(), flags: {},
-    pal: [100, 100, 100, 0], palStore: [100, 100, 100, 0], palMix: null,   // teinte de la palette (+0x400, +0x800), fondu en cours
+    pal: [100, 100, 100, 0], palStore: [100, 100, 100, 0], palMix: null,
+    charaPal, basePal: charaPal, palIdx: new Map(),    // palette de base de l'écran, couleur → n° d'entrée   // teinte de la palette (+0x400, +0x800), fondu en cours
     map: null, actors: [], hist: new Array(8).fill(-1),
     acc: 0, last: performance.now(), keys: new Set(), tapped: new Set(),
   };
@@ -550,6 +552,7 @@ async function execCommand(c, run, next) {
       closeMessage();
       if (G.scr !== 3 && G.scr !== -1) { await transition(G.sysTrans[0], true); G.scr = 3; G.picture = null; }   // 0x41F208
       await loadMap(c.p1, c.p2, c.p3);
+      await revealMap();                                      // 0x41F4B3 : la nouvelle carte apparaît aussitôt
       run.ev = null;                                          // 0x42FE26 : l'événement n'existe plus sur la nouvelle carte
       return 0;
     case 6: log(`musique : ${escapeHtml(baseName(str(c.p1)))} <i>(étape 5)</i>`); return 0;
@@ -578,7 +581,7 @@ async function execCommand(c, run, next) {
       if (G.scr === -1) return 0;
       if (G.scr === -2) { await transition(c.p1, true); G.picture = null; return 0; }
       if (G.scr === 1) { const before = screenShot(); G.picture = null; G.scr = 0; await transition(c.p1, false, before); return 0; }
-      if (G.scr === 2) { await transition(c.p1, true); G.picture = null; G.scr = 3; await revealMap(); return 0; }
+      if (G.scr === 2) { await transition(c.p1, true); G.picture = null; restoreMapPalette(); G.scr = 3; await revealMap(); return 0; }
       await transition(c.p1, true); G.picture = null; G.scr = 3; return 0;
     case 33: case 35: {                                       // trajet imposé au héros (33) ou à l'événement (35)
       closeMessage();
@@ -696,6 +699,12 @@ async function cmdPicture(c, run) {
       else { w = Math.floor(w * 480 / h); h = 480; y = 0; x = placeOnScreen(col, w, SCREEN_W); }
     } else { x = 0; y = 0; w = SCREEN_W; h = SCREEN_H; }
   } else { x = placeOnScreen(col, w, SCREEN_W); y = placeOnScreen(row, h, SCREEN_H); }
+  if (fl & 4) {                        // 0x430FD7 : image sur fond noir, avec sa propre palette
+    if (G.scr === 0 || G.scr === 1) await screenEffect(5, [0, 0, 0, 0], false);   // 0x432042 : palette vers le noir
+    const pal = await bmpPalette(file);
+    if (pal) setBasePalette(pal);
+    G.pal = PAL_ID.slice();            // 0x41752E(…, 1) : palette de l'image telle quelle
+  }
   const before = screenShot();
   G.picture = { img: (fl & 2) ? RPG95.keyTransparent(img, true) : img, x, y, w, h, black: !!(fl & 4) };   // bit 2 : écran noir dessous
   if (fl & 4) { if (G.scr > 0) G.scr = 2; } else if (G.scr === 0) G.scr = 1;
@@ -825,14 +834,17 @@ function* effectSteps(n, from, to, sx) {
 async function revealMap() {           // 0x41F4CD : la carte réapparaît avec la transition « carte » du projet
   if (G.scr === 0) return;
   const before = screenShot();
-  if (G.scr === 2 || G.scr === -2) G.pal = G.palStore.slice();   // 0x4352A6(1) : palette rechargée, teinte remise d'un coup
+  if (G.scr === 2 || G.scr === -2) {  // 0x432042(5) puis 0x4352A6(1) : palette vers le noir, palette de chara.bmp rechargée
+    await screenEffect(5, [0, 0, 0, 0], false);
+    restoreMapPalette();
+  }
   G.picture = null; G.scr = 0;
   await transition(G.sysTrans[0], false, before);
 }
 // ---------- Effets d'écran (commande 29 → 0x419AB7) ----------
 // La couleur est un pourcentage par composante (octets R, V, B de p2) : 100 ne change rien, 0 éteint, 200 blanchit.
 // Si l'octet 4 n'est pas nul, l'image passe en niveaux de gris, puis teintée. Seules les couleurs 10 à 245 de la palette
-// changent : les couleurs système (noir, blanc, gris des fenêtres) restent ; ici on épargne le noir et le blanc purs ❓.
+// changent : les couleurs système (noir, blanc, gris des fenêtres) restent.
 // Effets : 0 et 1 un ou deux éclairs, 2 et 3 tremblement (8 ou 16 px), 4 changement immédiat, 5 et 7 changement en
 // fondu, 6 éclair en fondu ; -1 mémorise sans afficher. Les noms de l'éditeur sont dans un autre ordre ❓.
 const PAL_ID = [100, 100, 100, 0];
@@ -845,29 +857,56 @@ function palColor(c, r, g, b) {
   const f = (k, v) => k < 100 ? Math.trunc(k * v / 100) : v + Math.trunc((255 - v) * (k - 100) / 100);
   return [f(c[0], r), f(c[1], g), f(c[2], b)];
 }
+function setBasePalette(pal) { G.basePal = pal; G.palIdx = new Map(); }
+function restoreMapPalette() {         // 0x4352A6(1) : palette de chara.bmp, puis la teinte mémorisée remise d'un coup
+  if (G.charaPal) setBasePalette(G.charaPal);
+  G.pal = G.palStore.slice();
+}
+async function bmpPalette(file) {      // les 256 couleurs de la palette d'un BMP 8 bits (null sinon)
+  const d = new DataView(await file.slice(0, 1078).arrayBuffer());
+  if (d.byteLength < 54 || d.getUint16(28, true) !== 8) return null;
+  const hs = d.getUint32(14, true), n = d.getUint32(46, true) || 256, pal = [];
+  for (let i = 0; i < 256; i++) {
+    const o = 14 + hs + 4 * i;
+    pal.push(i < n && o + 2 < d.byteLength ? [d.getUint8(o + 2), d.getUint8(o + 1), d.getUint8(o)] : [0, 0, 0]);
+  }
+  return pal;
+}
+// Le jeu tourne en 256 couleurs : chaque couleur dessinée prend l'entrée la plus proche de la palette de l'écran
+// (distance RVB ❓), et les effets ne recalculent que les entrées 10 à 245 (0x419B58) ; 0 à 9 et 246 à 255 ne bougent pas.
 function applyPalette() {
-  const mix = G.palMix, cur = mix ? mix.to : G.pal;
-  if (!mix && palSame(G.pal, PAL_ID)) return;
-  const im = ctx.getImageData(0, 0, SCREEN_W, SCREEN_H), px = new Uint32Array(im.data.buffer), cache = new Map();
+  const base = G.basePal;
+  if (!base) return;
+  const mix = G.palMix, cur = mix ? mix.to : G.pal, lut = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = base[i];
+    if (i >= 10 && i < 246) {
+      let o = palColor(cur, c[0], c[1], c[2]);
+      if (mix) {                       // 0x419FDF : de l'ancienne palette vers la nouvelle, (fin − début) / n par étape
+        const f = palColor(mix.from, c[0], c[1], c[2]);
+        o = o.map((x, j) => f[j] + Math.trunc((x - f[j]) / mix.n) * mix.k);
+      }
+      c = o;
+    }
+    lut[i] = (c[0] | (c[1] << 8) | (c[2] << 16) | 0xff000000) >>> 0;
+  }
+  const idx = G.palIdx;
+  const nearest = v => {
+    const r = v & 255, g = (v >> 8) & 255, b = (v >> 16) & 255;
+    let bi = 0, bd = Infinity;
+    for (let i = 0; i < 256; i++) { const p = base[i], d = (p[0] - r) ** 2 + (p[1] - g) ** 2 + (p[2] - b) ** 2; if (d < bd) { bd = d; bi = i; } }
+    return bi;
+  };
+  const im = ctx.getImageData(0, 0, SCREEN_W, SCREEN_H), px = new Uint32Array(im.data.buffer);
   let last = -1, out = 0;
   for (let i = 0; i < px.length; i++) {
     const v = px[i];                   // octets R, V, B, A (petit-boutiste)
     if (v === last) { px[i] = out; continue; }
     last = v;
     const key = v & 0xffffff;
-    if (key === 0 || key === 0xffffff) { out = v; continue; }
-    let o = cache.get(key);
-    if (o === undefined) {
-      const r = v & 255, g = (v >> 8) & 255, b = (v >> 16) & 255;
-      let c = palColor(cur, r, g, b);
-      if (mix) {                       // 0x419FDF : de l'ancienne palette vers la nouvelle, (fin − début) / n par étape
-        const f = palColor(mix.from, r, g, b);
-        c = c.map((x, j) => f[j] + Math.trunc((x - f[j]) / mix.n) * mix.k);
-      }
-      o = (c[0] | (c[1] << 8) | (c[2] << 16)) >>> 0;
-      cache.set(key, o);
-    }
-    out = (o | (v & 0xff000000)) >>> 0;
+    let n = idx.get(key);
+    if (n === undefined) { n = nearest(key); idx.set(key, n); }
+    out = lut[n];
     px[i] = out;
   }
   ctx.putImageData(im, 0, 0);

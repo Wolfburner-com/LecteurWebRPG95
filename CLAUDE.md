@@ -41,7 +41,8 @@ Langue du projet, des commentaires et de l'interface : **français**.
   - [x] fenêtres transparentes ou Windows 95 (option du projet), transitions d'écran, compagnons
   - [x] effets d'écran de la commande 29 (éclairs, tremblements, palette)
   - [x] magasins (28), changement d'équipe (23), soins (24)
-  - [ ] commandes 36 à 39 et 46 (rôle inconnu), véhicules
+  - [x] blocage du joueur pendant les scènes (commandes 36 à 39)
+  - [ ] commande 46 (rôle inconnu), véhicules
 - [x] Étape 3 : menus, inventaire, sauvegarde
   - [x] menu Échap : Objets (effets hors combat), Équipement, Status, Ordre, liste des magies, System
   - [x] écran d'accueil Nouveau / Charger, sauvegarde et chargement (format du lecteur)

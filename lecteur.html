@@ -456,11 +456,16 @@ function animTick(a) {
 // ---------- Boucle ----------
 const KEYS = { ArrowUp: 0, Numpad8: 0, ArrowLeft: 3, Numpad4: 3, ArrowDown: 2, Numpad2: 2, ArrowRight: 1, Numpad6: 1,
   KeyW: 0, KeyA: 3, KeyS: 2, KeyD: 1 };   // ajout du lecteur : ZQSD (position des touches, donc WASD sur un clavier QWERTY)
+// 0x46DC2C (commandes 36 à 39, gardé dans les sauvegardes) : 2 ou 3 (36, 37) → le joueur ne peut ni marcher
+// (0x41FFF8), ni agir (0x41FE7C), ni cliquer pour se déplacer (0x42F2FD), même entre deux scripts ; 0 (39) lui rend
+// la main. 1 (38, et la montée dans un véhicule) fige les acteurs sans le drapeau +0x72 (0x420929) ⬜ ; 37 écrit
+// aussi le n° de l'événement en 0x461D8C, jamais relu. Wolf : 36 au début d'une scène, 39 à la fin.
+function playerLocked() { return (G.flags.mode | 0) > 1; }
 function readInput() {                 // 0x41FFEB : ordre haut, gauche, bas, droite
   // L'exe regarde seulement si la touche est enfoncée à cet instant (GetAsyncKeyState & 0x8000) :
   // une flèche relâchée pendant un pas n'en déclenche pas d'autre.
   const h = G.hero;
-  if (G.script || G.menuOpen || G.wait || h.move !== 5 || h.dir !== -1) { G.tapped.clear(); return; }
+  if (G.script || G.menuOpen || G.wait || playerLocked() || h.move !== 5 || h.dir !== -1) { G.tapped.clear(); return; }
   const down = k => G.keys.has(k) || G.tapped.has(k);
   for (const d of [0, 3, 2, 1]) {
     for (const [k, v] of Object.entries(KEYS)) if (v === d && down(k)) { G.tapped.clear(); tryDir(h, d); return; }
@@ -646,7 +651,7 @@ async function execCommand(c, run, next) {
       return 0;
     }
     case 46: G.flags.w3ee = s16(c.p1); return 0;              // jeu + 0x3EE : rôle à trouver ❓
-    case 36: case 37: case 38: case 39:                       // 0x46DC2C (et 0x461D8C pour 37) : rôle à trouver ❓
+    case 36: case 37: case 38: case 39:                       // blocage du joueur, voir playerLocked (0x432E95…)
       G.flags.mode = { 36: 2, 37: 3, 38: 1, 39: 0 }[c.op]; return 0;
     case 40:                                                  // apparence de l'équipe (0x432CDA)
       for (const a of G.party) a.graphic = c.p2 < 0x100 ? c.p2 & 63 : c.p2;
@@ -1647,6 +1652,7 @@ async function newGame() {
   if (G.picture) await transition(14, true);   // 0x41FB8E : fondu au noir (0x432042(5))
   G.picture = null; G.scr = -1;
   delete G.flags.f46a260;                    // 0x41F967 : sauvegarde libre selon l'option du projet
+  G.flags.mode = 0;                          // 0x41F92A : joueur libre
   await loadMap(G.rpg.start.map, G.rpg.start.x, G.rpg.start.y);
   SON.sys(G.sysMusic, G.map.music, 0);       // 0x41FD0B : musique système de la carte de départ
   cv.focus();
@@ -1963,7 +1969,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Escape' && G.choice && G.choice.cancel) { G.choice.sel = -1; keyWait(); return; }
   if (e.code === 'Escape') { if (G.map && !G.script && !G.wait && !G.menuOpen) G.menuReq = !G.menuReq; return; }   // 0x42EFB6 : un 2e appui annule
   if (G.choice && e.code in KEYS) { moveChoice(KEYS[e.code]); return; }
-  if (ok) { if (G.wait) keyWait(); else if (G.hero.routeMode === 0x1c && !G.menuOpen) action(false); }
+  if (ok) { if (G.wait) keyWait(); else if (G.hero.routeMode === 0x1c && !G.menuOpen && !playerLocked()) action(false); }
 });
 window.addEventListener('keyup', e => { if (G) G.keys.delete(e.code); });
 window.addEventListener('blur', () => { if (G) { G.keys.clear(); G.tapped.clear(); } });

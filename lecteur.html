@@ -1120,11 +1120,12 @@ function menuText(t, x, y, on) {             // texte d'une ligne : blanc sur la
 }
 // Message bref (0x42B2F1 : texte et durée en secondes), dans la fenêtre de message du bas (capture du jeu original)
 // Rien à afficher (« Tu n'as aucun objet. »…) : fenêtre d'une ligne en (100, 126), qui déborde à droite de l'écran
-// (capture du jeu original) ; elle attend la touche ❓
+// (capture du jeu original) ; elle disparaît au bout de 2 secondes (observé dans le jeu original), ou à la touche
 async function notice(text) {
   const w = menuWin({ x: 100, y: 126, w: 560, h: 32, items: [], cursor: false,
     draw: w => drawText(text, w.x + 10, w.y + 8) });
-  await pick(w);
+  G.wins.push(w);
+  await waitTenths(20);
   closeWin(w);
 }
 async function flash(text, sec = 0.5) {

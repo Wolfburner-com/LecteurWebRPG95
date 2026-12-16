@@ -413,7 +413,7 @@ Le lecteur écrit son propre format (JSON « lecteur-web-rpg95 », extension .sa
 - Commandes (fenêtre ~476 × 100 en (20, 278), au-dessus de celle de l'équipe) : Attaque, Magie, Objets, Fuite, Auto Battle. Choix de la cible : petite liste des monstres vivants, triés de gauche à droite, posée sur la ligne « Attaque ».
 - Équipe en bas : en-têtes Name / Hp / Mp / Status, puis « * » devant le personnage qui choisit, nom, « PV/ PVmax », « PM/ PMmax », état (« Normal », en gris).
 - Pendant les actions, la fenêtre des commandes disparaît ; chaque action affiche un message d'environ 1 s : « WolfburnerAttack », « Goblin 15 degats causés. », « Capitaine Goblin hit!! », « Wolfburneresquive l'attaque. », « Goblins'est mis en position de defense. », « Wolfburner 6 dommages reçus. », « Goblinest battu. » (le monstre disparaît), « Goblins'est echappé. » (le monstre disparaît), « WolfburnerEchappé. ». Les PV de l'équipe sont mis à jour à chaque coup.
-- Objets sans objet utilisable : fenêtre d'une ligne « Tu n'as aucun objet utilisable en combat » (la Potion de guérison de l'inventaire n'est pas comptée ⬜).
+- Objets sans objet utilisable : fenêtre d'une ligne « Tu n'as aucun objet utilisable en combat », posée sur la ligne « Objets ».
 - Fuite réussie : noir, puis la carte réapparaît en rectangle qui s'ouvre depuis le centre ❓ (transition système n° 2 = 14 attendue).
 
 ## Installeur (pour mémoire)

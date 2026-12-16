@@ -26,7 +26,11 @@ const RPG95 = (() => {
     const nMusic = parseFloat(version) >= 0.96 ? 12 : 11;
     const music = [];
     for (let i = 0; i < nMusic; i++) { const a = r.u32(), b = r.u32(); music.push({ a, b, file: r.line() }); }
-    r.bytes(12); r.bytes(21); r.u32(); r.u32();        // réglages système (à décoder)
+    const sysMusic = [r.u32(), r.u32(), r.u32()];      // → 0x46EBB4 : musiques système (changées par la commande 50)
+    const goldUnit = cstr(r.bytes(21));                // → 0x46A270 : unité de l'or ($U dans les messages)
+    const itemMax = r.u32() & 0xffff;                  // → 0x46A26C : quantité maximale d'un objet
+    const sysFlags = r.u32();                          // → 0x46A268 : bits 0-15 attente des messages (dixièmes de s), 16-31 options
+    const msgWait = sysFlags & 0xffff;
     // 8 personnages × 933 octets : +0 image dans chara.bmp, +4 présent dans l'équipe au départ, +8 nom
     const characters = [];
     for (let i = 0; i < 8; i++) {
@@ -60,10 +64,14 @@ const RPG95 = (() => {
         if (v & 0x8000) i += (v & 0x7fff) + 1; else m.events[i++] = v;
       }
     }
-    return { title, version, music, characters, inventory, gold, start, maps };
+    return { title, version, music, sysMusic, goldUnit, itemMax, msgWait, sysFlags, characters, inventory, gold, start, maps };
   }
 
-  // eveNNNNN.dat : en-tête de 0x88 octets (4 pages), 4 trajets, puis le script
+  // eveNNNNN.dat (chargeurs 0x430050 et 0x42FF3F) :
+  //   en-tête de 0x88 octets (4 pages ; +116 nombre de commandes par page ; +132 taille de la zone des textes),
+  //   4 trajets de page (u8 longueur + octets), les commandes des 4 pages (20 octets chacune),
+  //   la table des textes (n° sur un octet + chaîne terminée par 0, close par 0x1A),
+  //   puis les trajets utilisés par les commandes 33 et 35 (u8 longueur + octets) jusqu'à la fin du fichier.
   function parseEvent(buf) {
     const u8 = new Uint8Array(buf), dv = new DataView(buf);
     if (u8.length < 0x88 || dv.getUint32(0, true) !== 0x88) return null;
@@ -90,16 +98,29 @@ const RPG95 = (() => {
       pages[i].route = u8.slice(p + 1, p + 1 + n);
       p += 1 + n;
     }
-    const script = u8.slice(p);
-    // textes lisibles du script (aperçu, en attendant l'interpréteur)
-    const texts = [];
-    let s = [];
-    for (let i = 0x88; i <= u8.length; i++) {
-      const c = i < u8.length ? u8[i] : 0;
-      if (c >= 32 && c !== 127 || c === 10) s.push(c);
-      else { if (s.length >= 4) texts.push(dec.decode(Uint8Array.from(s))); s = []; }
+    // Commandes : i32 code, p1, p2, p3, puis un mot « étiquette » (+0x10) et un mot « niveau d'imbrication » (+0x12)
+    for (let i = 0; i < 4; i++) {
+      const n = dv.getUint32(116 + 4 * i, true), cmds = [];
+      for (let k = 0; k < n && p + 20 <= u8.length; k++, p += 20)
+        cmds.push({ op: dv.getInt32(p, true), p1: dv.getInt32(p + 4, true), p2: dv.getInt32(p + 8, true), p3: dv.getInt32(p + 12, true),
+                    label: dv.getInt16(p + 16, true), level: dv.getInt16(p + 18, true) });
+      pages[i].cmds = cmds;
     }
-    return { pages, script, texts };
+    // Textes (0x42FF3F) : un octet 0x1A à la place du n° termine la table, sauf s'il suit le texte n° 0x19
+    // (c'est alors le texte n° 0x1A) et que la taille annoncée en +132 n'est pas encore atteinte.
+    const strings = [], textSize = dv.getUint32(132, true);
+    let read = 0, prev = -1;
+    while (p < u8.length) {
+      const k = u8[p++];
+      if (k === 0x1a) { read++; if (prev !== 0x19 || read >= textSize) break; }
+      let e = u8.indexOf(0, p); if (e < 0) e = u8.length;
+      strings[k] = dec.decode(u8.subarray(p, e));
+      read += e - p + 2; p = e + 1; prev = k;
+    }
+    const moveRoutes = [];
+    while (p < u8.length) { const n = u8[p]; moveRoutes.push(u8.slice(p + 1, p + 1 + n)); p += 1 + n; }
+    const texts = strings.filter(t => t !== undefined && t.length);     // aperçu pour le visualiseur
+    return { pages, strings, texts, moveRoutes, end: p, size: u8.length };
   }
 
   async function loadImage(file) {

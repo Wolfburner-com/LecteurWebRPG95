@@ -33,8 +33,10 @@ Langue du projet, des commentaires et de l'interface : **français**.
 - [ ] Étape 2 : moteur sur la carte
   - [x] héros au point de départ, fenêtre de 640×480, pas de 4 × 8 px, collisions via ATR, cartes qui bouclent
   - [x] événements : choix de la page selon les conditions, plans, animation, déplacements automatiques, trajets, contact
-  - [ ] interpréteur de scripts (messages, interrupteurs, conditions, téléportations, objets et or)
-  - [ ] touche d'action et compagnons : à retrouver dans l'exe (pour l'instant, hypothèses marquées ❓)
+  - [x] interpréteur de scripts : messages, choix, interrupteurs, téléportations, objets et or, images, attentes, trajets imposés
+  - [x] touche d'action et arrivée sur une case (0x421279)
+  - [ ] aspect exact des fenêtres (police, couleurs) et transitions d'écran : à comparer avec le jeu original
+  - [ ] compagnons : à retrouver dans l'exe (hypothèse marquée ❓)
 - [ ] Étape 3 : menus, inventaire, sauvegarde
 - [ ] Étape 4 : combats (formules exactes reprises de l'exe)
 - [ ] Étape 5 : musique MIDI (synthé intégré) et bruitages WAV

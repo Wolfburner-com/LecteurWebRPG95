@@ -54,9 +54,9 @@
     <h2>État</h2>
     <div id="info"></div>
     <h2>Commandes</h2>
-    <div class="aide">Flèches ou pavé numérique (8 4 2 6) : marcher.<br>Entrée ou Espace : parler / examiner.</div>
-    <h2>Événements déclenchés</h2>
-    <div class="aide">L'interpréteur de scripts n'existe pas encore : on note ici l'événement déclenché et les textes lisibles de son script.</div>
+    <div class="aide">Flèches ou pavé numérique (8 4 2 6) : marcher.<br>Entrée ou Espace : parler / examiner, faire défiler les messages, valider un choix.</div>
+    <h2>Scripts exécutés</h2>
+    <div class="aide">Chaque script lancé, et les commandes qui ne sont pas encore reprises de l'exe (combats, magasins, musique…).</div>
     <div id="log"></div>
   </aside>
 </div>
@@ -126,6 +126,8 @@ async function openFolder(list) {
     rpg, folder, chara, sheets: {}, eventData: new Map(),
     party, hero: party[0], partyMask,
     inventory: rpg.inventory.slice(), gold: rpg.gold, switches: new Set(),
+    script: null, wait: null, msg: null, choice: null, picture: null, black: true, refresh: false, over: false,
+    sysMusic: rpg.sysMusic.slice(), flags: {},
     map: null, actors: [], trail: [],
     acc: 0, last: performance.now(), keys: new Set(), tapped: new Set(),
   };
@@ -136,6 +138,10 @@ async function openFolder(list) {
   $('log').innerHTML = '';
   await loadMap(rpg.start.map, rpg.start.x, rpg.start.y);
   cv.focus();
+  // 0x41FD03 : au début de la partie, le script de eve00000.dat (page 1) se joue sans événement
+  const start = await eventData(0);
+  if (start) await runScript(start, 0, null, 'départ');
+  G.black = false;
 }
 
 async function ensureSheets(m) {
@@ -158,7 +164,8 @@ async function eventData(id) {
 // Entrée sur une carte (0x41F1xx) : dimensions, caméra, événements
 async function loadMap(idx, x, y) {
   const m = G.rpg.maps.find(mm => mm.idx === idx && mm.type !== 2);
-  if (!m) { alert('Carte ' + idx + ' introuvable.'); return; }
+  if (!m) { log('Carte ' + idx + ' introuvable.'); return; }
+  G.loading = true;
   await ensureSheets(m);
   G.map = m; G.wrap = m.type === 1;
   $('mapSel').value = idx;
@@ -176,7 +183,7 @@ async function loadMap(idx, x, y) {
     choosePage(a, true);
     G.actors.push(a);
   }
-  for (const a of G.actors) if (a.data.pages[a.page].trigger === 2) logEvent(a, 'automatique');
+  G.loading = false;
 }
 
 // ---------- Pages (0x41E083) ----------
@@ -332,7 +339,7 @@ function updateEvent(a) {
   a.tick++;
   if (a.tick < a.speed) return;
   a.tick = 0;
-  if (a.dir === -1) eventAI(a);
+  if (a.dir === -1 && eventAI(a) && a.resume) { const r = a.resume; a.resume = null; r(); }
   const t = step(a);
   if (t) touch(t);
 }
@@ -341,9 +348,9 @@ function updateEvent(a) {
 function touch(ev) {
   const h = G.hero;
   if (h.cls === 5 || h.cls === 6 || h.move === 7 || h.sub > 0 || ev === h) return;
-  if (ev.data.pages[ev.page].trigger !== 1 || ev.cooldown !== 0) return;
+  if (G.script || ev.data.pages[ev.page].trigger !== 1 || ev.cooldown !== 0 || ev.resume) return;
   faceEachOther(ev);
-  logEvent(ev, 'contact');
+  startEvent(ev, 'contact');
 }
 function faceEachOther(ev) {
   const h = G.hero;
@@ -351,22 +358,38 @@ function faceEachOther(ev) {
   if (ev.sub >= N_SUB / 2) { ex = ev.tx; ey = ev.ty; }
   if (ex === h.x && ey === h.y) return;
   const d = ex < h.x ? 3 : ex > h.x ? 1 : ey < h.y ? 0 : 2;
-  if (h.cls !== 1 && h.cls !== 2) h.faceNext = h.face = d;
+  if (h.cls !== 1 && h.cls !== 2) h.faceNext = d;
   if (ev.cls !== 1 && ev.cls !== 2) ev.faceNext = (d + 2) & 3;
 }
-// Touche d'action ❓ (pas encore retrouvée dans l'exe) : l'événement devant le héros, ou sous lui
-function action() {
+// Touche d'action (0x421279). Avec arrival = vrai, appelée quand le héros finit un pas (0x420481) :
+// seuls les événements « contact » de sa propre case comptent (portes, escaliers posés au sol).
+function ahead(a, n) {
+  let x = a.x + DX[a.face] * n, y = a.y + DY[a.face] * n;
+  if (G.wrap) { x = wrapX(x); y = wrapY(y); }
+  return [x, y];
+}
+function action(arrival) {
   const h = G.hero;
-  if (h.dir !== -1) return;
-  let fx = h.x + DX[h.face], fy = h.y + DY[h.face];
-  if (G.wrap) { fx = wrapX(fx); fy = wrapY(fy); }
-  const cands = [actorAt(fx, fy, 1, h), actorAt(h.x, h.y, 0, h), actorAt(h.x, h.y, 2, h)];
-  for (const ev of cands) {
-    if (!ev || !ev.eventId || ev.data.pages[ev.page].trigger !== 0) continue;
-    faceEachOther(ev);
-    logEvent(ev, 'action');
-    return;
+  if (G.script || h.cls === 5 || h.cls === 6 || h.move === 7 || h.sub > 0) return;
+  const npc = o => (o && o.eventId ? o : null);          // un compagnon (n° 0) ne compte pas
+  let ev = null;
+  if (!arrival) {
+    const [fx, fy] = ahead(h, 1);
+    ev = npc(actorAt(fx, fy, 1, null));                  // devant le héros, à son niveau
+    const inMap = fx >= 0 && fy >= 0 && fx < G.map.w && fy < G.map.h;
+    if (!ev && inMap && atrAt(G.map.tiles[fy * G.map.w + fx]) === 0x0d) {   // comptoir (ATR 13) : on parle par-dessus
+      const [gx, gy] = ahead(h, 2);
+      ev = npc(actorAt(gx, gy, 1, null));
+    }
   }
+  if (!ev) ev = actorAt(h.x, h.y, 2, null);              // au-dessus du héros
+  if (!ev) ev = actorAt(h.x, h.y, 0, null);              // sous le héros
+  if (!ev || ev === h || !ev.eventId) return;
+  if (arrival && ev.data.pages[ev.page].trigger !== 1) return;
+  if (ev.resume) return;                                 // +0x72 : son script attend déjà la fin d'un trajet
+  if (!arrival && ev.cooldown > 0) return;
+  if (ev.layer === h.layer) faceEachOther(ev);
+  startEvent(ev, arrival ? 'contact (arrivée sur la case)' : 'touche d\'action');
 }
 
 // Animation et direction affichée, à chaque top (début de 0x41C973)
@@ -403,7 +426,7 @@ function readInput() {                 // 0x41FFEB : ordre haut, gauche, bas, dr
   // L'exe regarde seulement si la touche est enfoncée à cet instant (GetAsyncKeyState & 0x8000) :
   // une flèche relâchée pendant un pas n'en déclenche pas d'autre.
   const h = G.hero;
-  if (h.move !== 5 || h.dir !== -1) { G.tapped.clear(); return; }
+  if (G.script || h.move !== 5 || h.dir !== -1) { G.tapped.clear(); return; }
   const down = k => G.keys.has(k) || G.tapped.has(k);
   for (const d of [0, 3, 2, 1]) {
     for (const [k, v] of Object.entries(KEYS)) if (v === d && down(k)) { G.tapped.clear(); tryDir(h, d); return; }
@@ -423,31 +446,285 @@ function followParty(oldX, oldY) {     // compagnons ❓ : chacun reprend la cas
     }
   }
 }
+// +0x14 : l'événement a été dessiné (case de -1..20 × -1..15 à l'écran, 0x41D1D3) ; seuls ceux-là démarrent seuls
+function onScreen(a) {
+  const m = G.map, c = G.cam;
+  let sx = a.x - c.ox, sy = a.y - c.oy;
+  if (G.wrap) { sx = ((sx % m.w) + m.w) % m.w; sy = ((sy % m.h) + m.h) % m.h; if (sx >= m.w - 1) sx -= m.w; if (sy >= m.h - 1) sy -= m.h; }
+  return sx >= -1 && sx <= 20 && sy >= -1 && sy <= 15;
+}
 function tick() {                      // un top du moteur (0x420175 et suivantes)
   const h = G.hero;
+  let arrived = false;
+  if (G.refresh) {                     // 0x46DBA4 : interrupteur, or ou objets changés → pages à revoir
+    G.refresh = false;
+    for (const a of G.actors) choosePage(a);
+  }
   readInput();
   h.tick++;
   if (h.tick >= h.speed) {
     h.tick = 0;
+    // trajet imposé au héros par la commande 33 : il suit sa chaîne comme un événement
+    if (h.routeMode !== 0x1c && h.dir === -1 && eventAI(h) && h.resume) { const r = h.resume; h.resume = null; r(); }
     const ox = h.x, oy = h.y, wasIdle = h.sub === 0;
     const t = step(h);
     if (t) touch(t);
     if (wasIdle && h.sub === 1 && h.dir >= 0 && h.dir <= 3) { cameraStep('début'); followParty(ox, oy); }
-    if (h.x !== ox || h.y !== oy) cameraStep('fin');
+    if (h.x !== ox || h.y !== oy) { cameraStep('fin'); arrived = true; }
     for (let i = 1; i < G.party.length; i++) step(G.party[i]);
   }
   for (const a of G.actors) updateEvent(a);
   for (const a of allActors()) animTick(a);
+  if (arrived) action(true);           // 0x420481 : pas terminé (sous-pas remis à 0)
+  // 0x420390 : événements automatiques, une fois par activation de leur page (+0x56 passe à -1 après le script)
+  if (!G.script) for (const a of G.actors)
+    if (a.cooldown === 0 && a.data.pages[a.page].trigger === 2 && onScreen(a)) { startEvent(a, 'automatique'); break; }
 }
 function frame(now) {
   requestAnimationFrame(frame);
   if (!G || !G.map) return;
   const T = +$('tick').value;
   G.acc += Math.min(now - G.last, 250); G.last = now;
+  if (G.wait && G.wait.until !== undefined && now >= G.wait.until) endWait();
+  if (G.wait || G.over) G.acc = 0;     // message, choix ou attente : le moteur est arrêté (boucle 0x428135)
   readInput();
-  while (G.acc >= T) { G.acc -= T; tick(); }
+  if (G.loading) G.acc = 0;
+  while (G.acc >= T && !G.wait) { G.acc -= T; tick(); }
   render();
   showInfo();
+}
+
+// ============================================================================
+// Interpréteur de scripts. Boucle : 0x42FB0E ; une commande : 0x432393 (table de 55 sauts en 0x4323BA).
+// Une commande fait 20 octets : code, p1, p2, p3, étiquette (+0x10), niveau d'imbrication (+0x12).
+// ============================================================================
+function startEvent(ev, how) {
+  runScript(ev.data, ev.page, ev, `Événement ${ev.eventId} (${ev.x}, ${ev.y}) · page ${ev.page + 1} · ${how}`);
+}
+async function runScript(data, page, ev, name) {
+  const cmds = data.pages[page].cmds || [];
+  const run = { name, data, ev };
+  G.script = run;
+  log(`<b>${escapeHtml(name)}</b>`);
+  try {
+    for (let i = 0; i < cmds.length && cmds[i].op !== 0 && !G.over; i++) {
+      const c = cmds[i];
+      const r = await execCommand(c, run, cmds[i + 1] || { op: 0 });
+      if (r > 0) {             // choix : on saute à la commande 12 dont l'étiquette vaut r
+        while (i < cmds.length && cmds[i].op !== 0 && !(cmds[i].op === 12 && cmds[i].label === r)) i++;
+      } else if (r === -1) {   // fin d'une branche : on saute à la commande 3 du niveau inférieur
+        while (i < cmds.length && cmds[i].op !== 0 && !(cmds[i].op === 3 && cmds[i].level === c.level - 1)) i++;
+      }
+      if (i >= cmds.length || cmds[i].op === 0) break;
+    }
+  } catch (e) { console.error(e); log('<b>Erreur dans le script</b>', String(e && e.stack || e)); }
+  closeMessage();
+  // 0x42FEB1 : un événement automatique ne rejoue pas avant un changement de page ; les autres attendent 10 tops
+  if (run.ev) run.ev.cooldown = run.ev.data.pages[run.ev.page].trigger === 2 ? -1 : 10;
+  G.script = null;
+}
+
+const randRange = (a, b) => a < b ? a + Math.floor(Math.random() * (b - a + 1)) : a;   // 0x43217C, 0x432205
+function changeValue(cur, a, b, add, lo, hi) {      // tirage entre a et b, ajouté ou affecté, puis borné
+  const v = randRange(a, b), n = add ? cur + v : v;
+  return Math.min(Math.max(n, lo), hi);
+}
+const baseName = s => String(s || '').split(/[\\/]/).pop();
+const s16 = v => (v << 16) >> 16;
+function unsupported(c, what) { log(`commande ${c.op} <i>${what}</i> : pas encore reprise de l'exe`); }
+
+async function execCommand(c, run, next) {
+  const str = k => run.data.strings[k] || '';
+  const ev = run.ev, h = G.hero;
+  switch (c.op) {
+    case 1: return cmdMessage(c, run, next);
+    case 2: return cmdChoice(c, run);
+    case 3: return 0;                                         // fin de bloc
+    case 12: return -1;                                       // étiquette atteinte en fin de branche
+    case 4: unsupported(c, `combat (groupes ${c.p1}–${c.p2 || c.p1})`); return 0;
+    case 5:                                                   // téléportation (0x41F179)
+      closeMessage();
+      await loadMap(c.p1, c.p2, c.p3);
+      run.ev = null;                                          // 0x42FE26 : l'événement n'existe plus sur la nouvelle carte
+      return 0;
+    case 6: log(`musique : ${escapeHtml(baseName(str(c.p1)))} <i>(étape 5)</i>`); return 0;
+    case 10:                                                  // or (0x432619), borné à 100 000 000
+      G.gold = changeValue(G.gold, c.p1, c.p2, c.p3, 0, 100000000); G.refresh = true; return 0;
+    case 13:                                                  // attente en dixièmes de seconde (0x428135)
+      closeMessage();
+      await waitTenths(c.p1);
+      return 0;
+    case 15:                                                  // interrupteur (0x41BA40 / 0x41B9FA)
+      if ((G.switches.has(c.p1) ? 1 : 0) !== c.p2) { if (c.p2 === 1) G.switches.add(c.p1); else G.switches.delete(c.p1); G.refresh = true; }
+      return 0;
+    case 20: {                                                // objets (0x43285B) : n° = p3 >> 1, bit 0 = ajouter
+      const k = c.p3 >>> 1;
+      G.inventory[k] = changeValue(s16(G.inventory[k] || 0), s16(c.p1), s16(c.p2), c.p3 & 1, 0, G.rpg.itemMax);
+      G.refresh = true; return 0;
+    }
+    case 21: log(`bruitage : ${escapeHtml(baseName(str(c.p1)))} <i>(étape 5)</i>`); return 0;
+    case 26: await cmdPicture(c, run); return 0;
+    case 27: unsupported(c, 'auberge'); return 0;
+    case 28: unsupported(c, 'magasin'); return 0;
+    case 30:                                                  // fin de la partie (0x432EE7) : retour au titre
+      closeMessage(); G.over = true; log('<b>Fin de la partie</b>'); return 0;
+    case 31:                                                  // retour à la carte après une image (0x431455) ; transitions ❓
+      closeMessage(); G.picture = null; return 0;
+    case 33: case 35: {                                       // trajet imposé au héros (33) ou à l'événement (35)
+      closeMessage();
+      const a = c.op === 33 ? h : ev;
+      if (!a) return 0;
+      a.route = run.data.moveRoutes[c.p1] || new Uint8Array(0);
+      a.routeMode = 0; a.routePos = 0; a.routeStep = 1;
+      while (a.routePos < a.route.length && a.route[a.routePos] >= 0x19 && a.route[a.routePos] <= 0x1b) a.vis = a.route[a.routePos++];   // 0x41D1F2
+      // 0x42FD35 : le script attend la fin du trajet, sauf si la commande suivante lance l'autre trajet
+      if (next.op !== (c.op === 33 ? 35 : 33)) await new Promise(r => { a.resume = r; });
+      return 0;
+    }
+    case 34: G.flags.w3f0 = s16(c.p1); return 0;              // mots +0x3F0 / +0x3EE : rôle à trouver ❓
+    case 46: G.flags.w3ee = s16(c.p1); return 0;
+    case 36: case 37: case 38: case 39:                       // 0x46DC2C (et 0x461D8C pour 37) : rôle à trouver ❓
+      G.flags.mode = { 36: 2, 37: 3, 38: 1, 39: 0 }[c.op]; return 0;
+    case 40:                                                  // apparence de l'équipe (0x432CDA)
+      for (const a of G.party) a.graphic = c.p2 < 0x100 ? c.p2 & 63 : c.p2;
+      return 0;
+    case 41: case 43: {                                       // vitesse (tops par sous-pas), bornée à 1..20
+      const set = a => { a.speed = changeValue(a.speed, c.p1, c.p2, c.p3 & 1, 1, 20); };   // 0x432D77
+      if (c.op === 41) G.party.forEach(set); else if (ev) set(ev);
+      return 0;
+    }
+    case 42: if (ev) ev.graphic = c.p2 < 0x100 ? c.p2 & 63 : c.p2; return 0;   // apparence de l'événement
+    case 44: if (ev) ev.move = c.p1; return 0;                // type de déplacement de l'événement
+    case 50: G.sysMusic[c.p1] = c.p2; return 0;               // musique système
+    case 51:                                                  // apparence d'origine de l'équipe
+      for (const a of G.party) if (a.charIndex !== undefined) a.graphic = G.rpg.characters[a.charIndex].graphic;
+      return 0;
+    case 52: if (c.p1 === 11 || c.p1 === 12) { G.flags.f46a260 = c.p1 - 11; return 0; } unsupported(c, 'option ' + c.p1); return 0;
+    case 53: for (const a of G.party) a.cls = c.p1; return 0;   // classe de passage de l'équipe
+    case 11: unsupported(c, 'caractéristique'); return 0;
+    case 16: case 17: unsupported(c, c.op === 16 ? 'PV' : 'PM'); return 0;
+    case 23: unsupported(c, 'magie'); return 0;
+    case 24: unsupported(c, 'soins'); return 0;
+    default: unsupported(c, ''); return 0;
+  }
+}
+
+// ---------- Attentes (boucle 0x428135) : le moteur est arrêté, la touche d'action l'interrompt ----------
+function waitFor(opts) { return new Promise(res => { G.wait = Object.assign({ resolve: res }, opts); }); }
+function endWait() { const w = G.wait; if (w) { G.wait = null; w.resolve(); } }
+function keyWait() { endWait(); }
+function waitTenths(n) { return n > 0 ? waitFor({ until: performance.now() + n * 100 }) : waitFor({}); }
+
+// ---------- Messages (0x4308C7) ----------
+function leaderName() { const a = G.party[0]; return a && a.charIndex !== undefined ? G.rpg.characters[a.charIndex].name : ''; }
+function formatText(s) {               // codes $ (0x43051B)
+  let out = '', wait = -1;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] !== '$') { out += s[i]; continue; }
+    const k = s[++i]; if (k === undefined) break;
+    if (k === '$') out += '$';
+    else if (k >= '0' && k <= '8') out += k === '0' ? leaderName() : (G.rpg.characters[+k - 1] || {}).name || '';
+    else if (k === 'G' || k === 'g') out += String(G.gold);
+    else if (k === 'U' || k === 'u') out += G.rpg.goldUnit;
+    else if (k === 'R' || k === 'r') out += '\n';
+    else if (k === 'W' || k === 'w') { wait = Math.min(parseInt(s.substr(i + 1, 2), 10) || 0, 99); i += 2; }
+    else if (k === 'S' || k === 's') i++;            // mots japonais selon la taille de l'équipe : sans objet ici
+    // $N / $n : idem ; tout autre code est supprimé
+  }
+  return { text: out.replace(/\r/g, ''), wait };
+}
+const MSG = { x: 92, w: 456, h: 92, yTop: 32, yBottom: 360 };   // 0x430956 : 456 × 92, centrée, en haut ou en bas
+async function cmdMessage(c, run, next) {
+  const f = formatText(run.data.strings[c.p1] || '');
+  G.msg = { x: MSG.x, y: (c.p2 & 2) ? MSG.yBottom : MSG.yTop, w: MSG.w, h: MSG.h, text: f.text };
+  if (f.wait >= 0) await waitTenths(f.wait);          // $Wnn
+  else if (next.op === 2) return 0;                   // un choix suit : le message reste affiché
+  else await waitTenths((c.p2 & 1) ? 0 : G.rpg.msgWait);   // bit 0 : attendre la touche ; sinon délai du .RPG
+  return 0;
+}
+function closeMessage() { G.msg = null; }
+
+// ---------- Choix (0x430ABA) : les libellés sont séparés par des virgules ----------
+async function cmdChoice(c, run) {
+  const parts = (run.data.strings[c.p1] || '').split(',');
+  const items = [];
+  for (let i = 0; i < c.p2; i++) items.push(formatText(parts[i] || '').text.trim());
+  G.choice = { items, sel: 0 };
+  await waitFor({ choice: true });
+  const sel = G.choice.sel;
+  G.choice = null; closeMessage();
+  return (c.p3 >>> ((3 - sel) * 8)) & 0xff;           // une étiquette par octet, la 1re dans l'octet de poids fort
+}
+function moveChoice(d) {
+  const ch = G.choice, n = ch.items.length;
+  if (d === 0) ch.sel = (ch.sel + n - 1) % n; else if (d === 2) ch.sel = (ch.sel + 1) % n;
+}
+
+// ---------- Images (0x430EC0) ----------
+function placeOnScreen(slot, size, screen) {         // 0x430DA3 (et 0x430E28 pour la hauteur ❓) : 0 bord + 20, 1 centre, 2 autre bord − 20
+  const m = screen - size >= 40 ? 20 : 0;
+  let v = slot === 0 ? m : slot === 2 ? screen - size - m : Math.floor((screen - size) / 2);
+  if (v + size > screen) v = screen - size;
+  return Math.max(v, 0);
+}
+async function cmdPicture(c, run) {
+  closeMessage();
+  const name = baseName(run.data.strings[c.p1]);
+  const file = G.folder.get(name);
+  if (!file) { log(`image introuvable : ${escapeHtml(name)}`); return; }
+  const img = await RPG95.loadImage(file);
+  let fl = c.p2, w = img.width, h = img.height, x, y;
+  const pos = (fl >> 4) & 15, col = pos % 3, row = Math.floor(pos / 3);
+  if (w > SCREEN_W || h > SCREEN_H) fl |= 1;          // trop grande : ramenée à l'écran
+  if (fl & 1) {
+    if (fl & 2) {                                     // en gardant les proportions
+      if (w > h * 4 / 3) { h = Math.floor(h * 640 / w); w = 640; x = 0; y = placeOnScreen(row, h, SCREEN_H); }
+      else { w = Math.floor(w * 480 / h); h = 480; y = 0; x = placeOnScreen(col, w, SCREEN_W); }
+    } else { x = 0; y = 0; w = SCREEN_W; h = SCREEN_H; }
+  } else { x = placeOnScreen(col, w, SCREEN_W); y = placeOnScreen(row, h, SCREEN_H); }
+  G.picture = { img: (fl & 2) ? RPG95.keyTransparent(img, true) : img, x, y, w, h, black: !!(fl & 4) };   // bit 2 : écran noir dessous
+}
+
+// ---------- Dessin des fenêtres (aspect ❓ : à comparer avec le jeu original) ----------
+const FONT = '16px "MS UI Gothic", Arial, sans-serif', LINE_H = 20;
+function drawWindow(x, y, w, h) {
+  ctx.fillStyle = 'rgba(0, 0, 96, 0.92)'; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = '#d8d8d8'; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+}
+function wrapLines(text, maxW) {
+  const out = [];
+  for (const para of text.split('\n')) {
+    let line = '';
+    for (const word of para.split(' ')) {
+      const t = line ? line + ' ' + word : word;
+      if (line && ctx.measureText(t).width > maxW) { out.push(line); line = word; } else line = t;
+    }
+    out.push(line);
+  }
+  return out;
+}
+function renderOverlay() {
+  if (G.picture) ctx.drawImage(G.picture.img, G.picture.x, G.picture.y, G.picture.w, G.picture.h);
+  ctx.font = FONT; ctx.textBaseline = 'top';
+  if (G.msg) {
+    const m = G.msg;
+    drawWindow(m.x, m.y, m.w, m.h);
+    ctx.fillStyle = '#fff';
+    wrapLines(m.text, m.w - 24).slice(0, 4).forEach((l, i) => ctx.fillText(l, m.x + 12, m.y + 8 + i * LINE_H));
+  }
+  if (G.choice) {
+    const ch = G.choice, w = Math.max(...ch.items.map(t => ctx.measureText(t).width)) + 48, h = ch.items.length * LINE_H + 16;
+    const x = 100, y = 140;                           // arguments 0x64, 0x8C de 0x42DD9B ❓
+    drawWindow(x, y, w, h);
+    ch.items.forEach((t, i) => {
+      if (i === ch.sel) { ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(x + 6, y + 8 + i * LINE_H - 1, w - 12, LINE_H); }
+      ctx.fillStyle = '#fff'; ctx.fillText(t, x + 24, y + 8 + i * LINE_H);
+    });
+  }
+  if (G.over) {
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText('Fin de la partie (rouvrir le dossier pour recommencer)', SCREEN_W / 2, SCREEN_H / 2); ctx.textAlign = 'left';
+  }
 }
 
 // ---------- Dessin ----------
@@ -508,6 +785,7 @@ function render() {
   const m = G.map, [cx, cy] = camera();
   ctx.imageSmoothingEnabled = false;
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+  if (G.black || (G.picture && G.picture.black)) { renderOverlay(); return; }
   const x0 = Math.floor(cx / 32), y0 = Math.floor(cy / 32), ox = cx - x0 * 32, oy = cy - y0 * 32;
   for (let j = 0; j <= 15; j++) for (let i = 0; i <= 20; i++) {
     let x = x0 + i, y = y0 + j;
@@ -537,6 +815,7 @@ function render() {
       ctx.drawImage(G.chara, (g & 15) * 64 + a.drawFrame * 32, (g >> 4) * 128 + a.drawDir * 32, 32, 32, sx, sy, 32, 32);
     }
   }
+  renderOverlay();
 }
 function fitCanvas() {
   const v = $('view'), z = Math.max(1, Math.floor(Math.min(v.clientWidth / SCREEN_W, v.clientHeight / SCREEN_H) * 2) / 2);
@@ -551,18 +830,19 @@ function showInfo() {
     ['Carte', `${m.idx}. ${m.name}`], ['Taille', `${m.w}×${m.h}` + (G.wrap ? ' (boucle)' : '')],
     ['Héros', `(${h.x}, ${h.y}) ${'↑→↓←'[h.face]}`], ['Tuile', `${m.chips[t >> 8]} #${t & 255} · ATR ${atrAt(t)}`],
     ['Équipe', G.party.map(a => a.charIndex !== undefined ? G.rpg.characters[a.charIndex].name : '?').join(', ')],
-    ['Or', G.gold], ['Événements', G.actors.length],
+    ['Or', G.gold], ['Objets', G.inventory.reduce((n, q, i) => q ? n.concat(`${i}×${q}`) : n, []).join(' ') || '—'],
+    ['Interrupteurs', [...G.switches].sort((a, b) => a - b).join(' ') || '—'],
+    ['Événements', G.actors.length], ['Script', G.script ? G.script.name : '—'],
   ];
   const html = rows.map(([k, v]) => `<div><span>${k}</span><span>${escapeHtml(String(v))}</span></div>`).join('');
   if (html !== infoCache) { $('info').innerHTML = html; infoCache = html; }
 }
 const escapeHtml = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-function logEvent(ev, how) {
+function log(html, detail) {
   const d = document.createElement('div'); d.className = 'e';
-  d.innerHTML = `<b>Événement ${ev.eventId}</b> (${ev.x}, ${ev.y}) · page ${ev.page + 1} · ${how}` +
-    (ev.data.texts.length ? `<pre>${escapeHtml(ev.data.texts.join('\n'))}</pre>` : '');
+  d.innerHTML = html + (detail ? `<pre>${escapeHtml(detail)}</pre>` : '');
   $('log').prepend(d);
-  while ($('log').children.length > 30) $('log').lastChild.remove();
+  while ($('log').children.length > 40) $('log').lastChild.remove();
 }
 
 // ---------- Commandes ----------
@@ -573,7 +853,10 @@ window.addEventListener('keydown', e => {
   G.keys.add(e.code);
   // appui si bref qu'il commence et finit entre deux lectures du clavier : on le garde jusqu'à la prochaine
   if (e.code in KEYS && !e.repeat) G.tapped.add(e.code);
-  if (!e.repeat && (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter')) action();
+  const ok = e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter';
+  if (e.repeat) return;
+  if (G.choice && e.code in KEYS) { moveChoice(KEYS[e.code]); return; }
+  if (ok) { if (G.wait) keyWait(); else if (G.hero.routeMode === 0x1c) action(false); }
 });
 window.addEventListener('keyup', e => { if (G) G.keys.delete(e.code); });
 window.addEventListener('blur', () => { if (G) { G.keys.clear(); G.tapped.clear(); } });

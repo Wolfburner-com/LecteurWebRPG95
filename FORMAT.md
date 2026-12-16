@@ -31,10 +31,10 @@ Chaînes en Windows-1252. « ligne » = texte terminé par `\n` (lu par fgets).
 | 30 | titre, "RPG Maker 95" |
 | 5 | version, "1.23" |
 | N × (4 + 4 + ligne) | musiques système : N = 12 si version ≥ 0.96, sinon 11. Deux u32 (défaut 0x000A0032 et 0xA0 : volume/pan ? ❓) puis le nom du fichier (parfois un chemin absolu `C:\RPG95\Wolf\x.mid` : ne garder que le nom) |
-| 12 | → 0x46EBB4 ⬜ |
-| 21 | → 0x46A270 ⬜ |
-| 4 | → 0x46A26C ⬜ |
-| 4 | → 0x46A268 : drapeaux (bit 0 → 0x46A24C, bit 1 → 0x46A25C/60) ⬜ |
+| 12 | → 0x46EBB4 : 3 × u32, musiques système (changées par la commande 50) ⬜ rôle exact |
+| 21 | → 0x46A270 : unité de l'or, code `$U` des messages ✅ (Wolf : « K.p. ») |
+| 4 | → 0x46A26C : quantité maximale d'un objet ✅ (Wolf : 99 ; borne de la commande 20) |
+| 4 | → 0x46A268 : bits 0-15 durée d'affichage d'un message, en dixièmes de seconde ✅ (Wolf : 20 = 2 s ; 0x430A9B) ; bits 16-31 drapeaux (bit 16 → 0x46A24C, bit 17 → 0x46A25C/60) ⬜ |
 | 0x1D28 | 8 personnages × 933 octets → 0x461D60 (voir plus bas) |
 | 200 | → 0x46A2C0 : inventaire de départ, 100 × u16 (nombre de chaque objet) ✅ (copié en 0x4228F2) |
 | 4 | → 0x46A388 : or de départ ✅ (0x42291D) |
@@ -125,15 +125,79 @@ Chaque champ « par page » a 4 valeurs, une par page.
 | 84 | 0xBF | u16 × 4 : interrupteur de la condition bit 2 (tableau de bits 0x46DBA8) ✅ |
 | 92 | 0xC7 | u16 × 4 : **image de la page** ✅ |
 | 100 | 0xCF | 4 pointeurs (déchets mémoire sauvegardés tels quels ; remplacés au chargement par les 4 trajets) |
-| 116–135 | | ⬜ |
+| 116 | | u32 × 4 : nombre de commandes de chaque page ✅ (0x430050) |
+| 132 | | u32 : taille de la zone des textes ✅ (0x42FF3F) |
 
 **Image de la page** ✅ : si `g < 0x100`, personnage `g & 63` de chara.bmp, direction `g >> 6`.
 Sinon, tuile `g - 0x100` de la carte, dessinée avec transparence (même couleur clé que chara.bmp).
 
 **Choix de la page** ✅ (0x41E083) : on teste les pages 4, 3, 2 ; la première dont toutes les conditions cochées sont vraies l'emporte, sinon la page 1. Une page sans aucune condition cochée n'est jamais choisie. Conditions : bit 0 nombre de l'objet > 0 (inventaire + objets équipés), bit 1 or ≥ valeur, bit 2 interrupteur activé, bit 3 tous les personnages demandés sont dans l'équipe.
 
-Après l'en-tête (offset 0x88) : 4 chaînes (u8 longueur + octets), le **trajet** de chaque page ✅ (copié en +0x6A en 0x41E1BE, lu en 0x41D239), puis le
-**script** de l'événement ⬜ (prochaine grosse étape).
+Après l'en-tête (offset 0x88), dans l'ordre ✅ (les 727 fichiers de Wolf se lisent jusqu'au dernier octet) :
+1. 4 chaînes (u8 longueur + octets) : le **trajet** de chaque page (copié en +0x6A en 0x41E1BE, lu en 0x41D239) ;
+2. les **commandes** des 4 pages, 20 octets chacune (nombre par page en +116) ;
+3. la **table des textes** (0x42FF3F) : un octet n°, puis le texte terminé par 0, rangé en `+0x11D12[n°]` (0x430258). Un octet 0x1A à la place du n° termine la table, sauf s'il suit le texte n° 0x19 (c'est alors le texte n° 0x1A) et que la taille comptée (n° non compris, chaque texte compte sa longueur + 2) n'a pas atteint la valeur de +132 ;
+4. jusqu'à la fin du fichier, des chaînes (u8 longueur + octets) rangées en `+0xB306[i]` : les **trajets des commandes 33 et 35**.
+
+`eve00000.dat` est le script joué au début de la partie (page 1, sans événement, 0x41FD03) ; `EVE99999.DAT` celui de la fin de partie (page choisie par les conditions, 0x42FBB1 ; Wolf : « Ca en est fini de toi ! » puis commande 30).
+
+## Scripts ✅ (sauf mention)
+
+**Commande** (20 octets) : i32 code, i32 p1, p2, p3, puis u16 **étiquette** (+0x10) et u16 **niveau d'imbrication** (+0x12). Les champs inutilisés contiennent des restes de mémoire. Le code 0 termine la page.
+
+**Boucle** (0x42FB0E) : chaque commande passe par 0x432393 (table de 55 sauts en 0x4323BA), qui rend r :
+- r > 0 : on avance jusqu'à la commande 12 dont l'étiquette vaut r, et on reprend après elle (choix) ;
+- r = -1 : on avance jusqu'à la commande 3 dont le niveau vaut le niveau de la commande courante moins 1 (fin d'une branche) ;
+- 33 (trajet du héros) et 35 (trajet de l'événement) suspendent le script jusqu'à la fin du trajet, sauf si la commande suivante est l'autre des deux (0x42FD35) ; reprise en 0x41FFD1 (héros) et 0x4209C5 (événement, position gardée en +0x72) ;
+- après une téléportation (5), l'événement n'est plus connu du script (0x42FE26).
+À la fin, l'événement reçoit +0x56 = -1 si sa page est automatique (il ne rejoue pas avant un changement de page), 10 sinon (0x42FEB1).
+
+**Déclenchement** :
+- touche d'action (0x421279, Entrée ou Espace, 0x41FE97 ; pas pendant un trajet imposé) : héros immobile, classe ≠ 5, 6. On cherche, dans l'ordre, l'événement au niveau du héros sur la case devant lui, puis (si cette case a l'ATR 13, un comptoir) deux cases devant, puis celui au-dessus du héros sur sa case, puis celui en dessous. **Le type de déclenchement de la page n'est pas vérifié.** Refusé si +0x56 > 0 ou si son script attend (+0x72 > 0). Les deux se font face s'ils sont au même niveau ;
+- arrivée sur une case (0x420481, même fonction avec 1) : seulement au-dessus puis en dessous du héros, et seulement une page « contact » (portes, escaliers) ;
+- contact en marchant contre un événement de son niveau (0x41D865 → 0x42166D) : page « contact », +0x56 = 0 ;
+- automatique (0x420390) : page « automatique », +0x56 = 0, et l'événement dessiné à l'écran (+0x14, mis à 1 en 0x41D1D3).
+
+**Codes** (paramètres p1, p2, p3 ; « tirage » = valeur au hasard entre p1 et p2 si p1 < p2, sinon p1, 0x43217C) :
+
+| Code | Rôle |
+|---|---|
+| 0 | fin |
+| 1 | message (0x4308C7) : texte n° p1. Fenêtre de 456 × 92, centrée, en y = 360 si p2 bit 1, sinon y = 32. Attente : `$Wnn` s'il y en a un ; aucune si la commande suivante est un choix ; touche seule si p2 bit 0 ; sinon durée du .RPG (0x46A268), la touche abrège. Le moteur est arrêté pendant l'attente (0x428135) |
+| 2 | choix (0x430ABA) : libellés séparés par des virgules dans le texte p1, p2 libellés ; renvoie l'octet `(p3 >> 8 × (3 − n°)) & 0xFF` (étiquette de la branche) ; fenêtre ❓ en (100, 140) |
+| 3 | fin de bloc (rien) |
+| 4 | combat contre un groupe tiré entre p1 et p2 (0x434332) ⬜ |
+| 5 | téléportation (0x41F179) : carte p1, case p2, p3 |
+| 6 | musique, fichier = texte p1 (0x42F898) ⬜ |
+| 10 | or : tirage ajouté (p3 ≠ 0) ou affecté, borné à 0..100 000 000 ; revoit les pages (0x46DBA4) |
+| 11 | caractéristique d'un membre (p3 >> 1 = membre, 0 = tous) ⬜ |
+| 12 | étiquette : y arriver en fin de branche rend -1 |
+| 13 | attente de p1 dixièmes de seconde, la touche abrège (0x428135) |
+| 15 | interrupteur p1 := p2 (s'il change ; revoit les pages) |
+| 16, 17 | PV, PM des membres ⬜ |
+| 20 | objet p3 >> 1 : tirage entre p1 et p2 (u16) ajouté (p3 bit 0) ou affecté, borné à 0..0x46A26C ; revoit les pages |
+| 21 | bruitage, fichier = texte p1 (0x430C07) ⬜ |
+| 26 | image (0x430EC0), fichier = texte p1. p2 : bit 0 ramenée à l'écran (forcé si plus grande que 640 × 480), bit 1 garde les proportions et transparence, bit 2 écran noir dessous, bits 4-7 position (colonne = n % 3, ligne = n / 3 : bord + 20, centre, autre bord − 20 ; 0x430DA3, hauteur 0x430E28 ❓), bits 16+ effet ⬜ |
+| 27 | auberge (texte p1 : répliques) ⬜ |
+| 28 | magasin ⬜ |
+| 29 | effet d'écran ❓ (p2 ressemble à une couleur RVB, p1 à une durée) ⬜ |
+| 30 | fin de la partie, retour au titre (0x432EE7) |
+| 31 | retour à la carte après une image, transition n° p1 (0x431455) ⬜ transitions |
+| 33, 35 | trajet n° p1 (chaînes de fin de fichier) imposé au héros (33) ou à l'événement (35) ; les codes de visibilité en tête sont appliqués tout de suite (0x41D1F2) |
+| 34, 46 | mots +0x3F0, +0x3EE := p1 ⬜ rôle |
+| 36, 37, 38, 39 | 0x46DC2C := 2, 3 (et 0x461D8C := événement), 1, 0 ⬜ rôle |
+| 40 | apparence de l'équipe : p2 (< 0x100 : personnage p2 & 63 ; sinon tuile) |
+| 41, 43 | lenteur de l'équipe (41) ou de l'événement (43) : tirage ajouté (p3 bit 0) ou affecté, bornée à 1..20 |
+| 42 | apparence de l'événement : p2 |
+| 44 | type de déplacement de l'événement := p1 |
+| 47, 48 | véhicules ⬜ (suspendent le script) |
+| 50 | musique système p1 := p2 (0x46EBB4) |
+| 51 | apparence de l'équipe : celle des personnages |
+| 52 | p1 = 11 / 12 : 0x46A260 := 0 / 1 ; sinon 0x4247E5 ⬜ |
+| 53 | classe de passage de l'équipe := p1 |
+| 14, 18, 19, 22, 23, 24, 45, 49, 54 | ⬜ (cas lus dans `0x4323BA`, rôle à confirmer) |
+
+**Codes `$` des messages** (0x43051B) : `$$` dollar, `$0` nom du chef d'équipe, `$1`…`$8` nom du personnage, `$G` or, `$U` unité de l'or, `$R` retour à la ligne, `$Wnn` attente de nn dixièmes de seconde (0 = touche), `$Sn` et `$N` mots japonais selon la taille de l'équipe ; tout autre code est supprimé.
 
 **Trajet** (un octet par ordre) ✅ : 0-3 un pas (haut, droite, bas, gauche), 4-7 se tourner, 8-15 relatif (8 pas dans la direction du héros, 9 à l'opposé, 10 en avant, 11 en arrière ; 12-15 pareil mais se tourner), 16 en avant, 17 attendre un pas, 18-24 change l'animation (+0x4E), 25-27 change la visibilité (+0x52), 28 fin, 29 recommencer, 30-31 repartir à l'envers (31 : en boucle). On y voit des blocs de taille fixe, avec des
 restes de mémoire non initialisée, et les textes en clair (ex. « Tu lis : La Maison de Sulayman… »,
@@ -175,7 +239,7 @@ Chaque personnage à l'écran (héros, compagnons, événements) est un objet de
 - **Dessin** (0x42E642) : plan 0, puis 1, puis 2 ; dans chaque plan, ligne par ligne (case visée dès le 2e sous-pas) ; les événements avant l'équipe, le chef en dernier.
 - **Animation** (0x41C973) : à chaque top, le compteur +0x36 avance de 2 (de 9 pour les animations 19 et 20). Au-delà de `lenteur × 10 + 5`, l'étape +0x3A avance (au hasard pour l'animation 21). L'image (colonne de chara.bmp) vaut `étape & 1`. Direction affichée selon +0x4E : 18 celle du pas (marche sur place à l'arrêt), 19 tourne sur soi, 20 tourne dans l'autre sens, 21 direction au hasard, 22 fixe, 23 comme 18 sans changer d'image, 24 fixe sans changer d'image.
 - **Équipe** : tous les membres sont dessinés, à la suite du chef (0x42E749). La façon dont les compagnons suivent n'est pas encore lue ❓.
-- **Touche d'action** (Entrée, Espace) : pas encore retrouvée dans l'exe ❓. Le lecteur déclenche l'événement placé devant le héros, ou sous lui.
+- **Touche d'action** (Entrée, Espace) : 0x421279, voir « Scripts ».
 
 ## Installeur (pour mémoire)
 

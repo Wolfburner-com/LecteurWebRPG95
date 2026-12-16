@@ -63,6 +63,7 @@
 </div>
 
 <script src="rpg95.js"></script>
+<script src="combat.js"></script>
 <script>
 "use strict";
 // ============================================================================
@@ -126,6 +127,9 @@ async function openFolder(list) {
   // Données du menu (0x41C420, 0x42E560) : textes du système, objets, magies
   const dat = async (n, f) => { const x = folder.get(n); return x ? f(await x.arrayBuffer()) : null; };
   const strings = await dat('strings.dat', RPG95.parseStrings), items = await dat('item.dat', RPG95.parseTable) || [], magic = await dat('magic.dat', RPG95.parseTable) || [];
+  // Combats (0x41C420) : monstres, groupes, images des monstres
+  const monsters = await dat('chara.dat', RPG95.parseMonsters) || [], eparty = await dat('eparty.dat', RPG95.parseParties) || [];
+  const mpf = folder.get('monstpic.dat'), monPicBuf = mpf ? await mpf.arrayBuffer() : null, monPics = monPicBuf ? RPG95.parseMonsterPics(monPicBuf) : [];
   // Équipe de départ (0x4217FA) : personnages marqués « présents », dans l'ordre
   const party = [], partyIdx = [];
   let partyMask = 0;
@@ -143,6 +147,7 @@ async function openFolder(list) {
     charaPal, basePal: charaPal, palIdx: new Map(),    // palette de base de l'écran, couleur → n° d'entrée   // teinte de la palette (+0x400, +0x800), fondu en cours
     map: null, actors: [], hist: new Array(8).fill(-1),
     strings, items, magic, chars: [], wins: [], menuReq: false, menuOpen: false,
+    monsters, eparty, monPicBuf, monPics, battle: null, defeat: false, encCount: 0, encZone: -1, zoneMap: null,
     acc: 0, last: performance.now(), keys: new Set(), tapped: new Set(),
   };
   for (let i = 0; i < 8; i++) { G.chars.push(newChar(i)); recalc(G.chars[i]); }
@@ -180,7 +185,7 @@ async function loadMap(idx, x, y) {
   if (!m) { log('Carte ' + idx + ' introuvable.'); return; }
   G.loading = true;
   await ensureSheets(m);
-  G.map = m; G.wrap = m.type === 1;
+  G.map = m; G.wrap = m.type === 1; G.zoneMap = null;
   $('mapSel').value = idx;
   x = Math.min(Math.max(0, x), m.w - 1); y = Math.min(Math.max(0, y), m.h - 1);
   for (const a of G.party) { a.x = a.tx = x; a.y = a.ty = y; a.dir = -1; a.sub = 0; }
@@ -487,7 +492,12 @@ function tick() {                      // un top du moteur (0x420175 et suivante
   }
   for (const a of G.actors) updateEvent(a);
   for (const a of allActors()) animTick(a);
-  if (arrived) action(true);           // 0x420481 : pas terminé (sous-pas remis à 0)
+  if (arrived) {                       // 0x420481 : pas terminé (sous-pas remis à 0)
+    action(true);
+    // 0x4204D7 : rencontre aléatoire si aucun script n'a démarré et si le héros marche librement
+    if (!G.script && h.vis === 0x19 && h.routeMode === 0x1c) encounterStep(h);
+    if (G.battle) return;
+  }
   // 0x420390 : événements automatiques, une fois par activation de leur page (+0x56 passe à -1 après le script)
   if (!G.script) for (const a of G.actors)
     if (a.cooldown === 0 && a.data.pages[a.page].trigger === 2 && onScreen(a)) { startEvent(a, 'automatique'); break; }
@@ -523,7 +533,7 @@ async function runScript(data, page, ev, name) {
   G.script = run;
   log(`<b>${escapeHtml(name)}</b>`);
   try {
-    for (let i = 0; i < cmds.length && cmds[i].op !== 0 && !G.over; i++) {
+    for (let i = 0; i < cmds.length && cmds[i].op !== 0 && !G.over && !G.defeat; i++) {
       const c = cmds[i];
       const r = await execCommand(c, run, cmds[i + 1] || { op: 0 });
       if (r > 0) {             // choix : on saute à la commande 12 dont l'étiquette vaut r
@@ -535,10 +545,11 @@ async function runScript(data, page, ev, name) {
     }
   } catch (e) { console.error(e); log('<b>Erreur dans le script</b>', String(e && e.stack || e)); }
   closeMessage();
-  if (!G.over) await revealMap();      // 0x42FF1D → 0x41F4CD
+  if (!G.over && !G.defeat) await revealMap();      // 0x42FF1D → 0x41F4CD
   // 0x42FEB1 : un événement automatique ne rejoue pas avant un changement de page ; les autres attendent 10 tops
   if (run.ev) run.ev.cooldown = run.ev.data.pages[run.ev.page].trigger === 2 ? -1 : 10;
   G.script = null;
+  if (G.defeat) await afterDefeat();   // 0x420703 : défaite pendant le script → EVE99999.DAT
 }
 
 const randRange = (a, b) => a < b ? a + Math.floor(Math.random() * (b - a + 1)) : a;   // 0x43217C, 0x432205
@@ -558,7 +569,11 @@ async function execCommand(c, run, next) {
     case 2: return cmdChoice(c, run);
     case 3: return 0;                                         // fin de bloc
     case 12: return -1;                                       // étiquette atteinte en fin de branche
-    case 4: unsupported(c, `combat (groupes ${c.p1}–${c.p2 || c.p1})`); return 0;
+    case 4: {                                                 // combat (0x432648) : groupe au hasard entre p1 et p2, p3 = fuite interdite
+      closeMessage();
+      await startBattle(randRange(c.p1, c.p2 || c.p1) - 1, c.p3);
+      return 0;
+    }
     case 5:                                                   // téléportation (0x41F179)
       closeMessage();
       if (G.scr !== 3 && G.scr !== -1) { await transition(G.sysTrans[0], true); G.scr = 3; G.picture = null; }   // 0x41F208
@@ -1153,10 +1168,11 @@ async function notice(text) {
   await waitTenths(20);
   closeWin(w);
 }
+// Durée (0x42B2F1) : secondes × délai des messages du projet (0x46A268, en dixièmes) ; en combat, fenêtre du haut
 async function flash(text, sec = 0.5) {
-  G.msg = { x: MSG.x, y: MSG.yBottom, w: MSG.w, h: MSG.h, text };
-  await waitTenths(Math.round(sec * 10));
-  G.msg = null;
+  G.msg = { x: MSG.x, y: G.battle ? MSG.yTop : MSG.yBottom, w: MSG.w, h: MSG.h, text };
+  await waitTenths(msgTenths(sec));
+  if (!G.battle) G.msg = null;
 }
 
 // ---------- Menu principal (0x42DBA9) ----------
@@ -1265,6 +1281,11 @@ async function useItem(id, ch) {
     else await castMagic(ch || partyChars()[0], type - 18, m.a === 20 ? await pickZone() : ch, true);
     return;
   }
+  await itemEffect(it, ch);
+}
+// Effet d'un objet de type 6 à 17 (0x4285E3), dans le menu comme en combat
+async function itemEffect(it, ch) {
+  const type = it.b, v = it.c;
   if (ch.hp <= 0 && type !== 10) { await flash(STR(65)); return; }           // inconscient (0x42861A : STRINGS[65])
   let msg = '';
   switch (type) {
@@ -1707,6 +1728,7 @@ function renderGame() {
   ctx.imageSmoothingEnabled = false;
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
   if (G.trans) { ctx.drawImage(G.trans.scr, 0, 0); return; }
+  if (G.battle && G.battle.show) { drawBattle(); return; }
   // écran noir (début, carte pas encore révélée, écran d'accueil) ou image sur fond noir
   if (!G.map || G.scr < 0 || G.scr >= 2 || (G.picture && G.picture.black)) { renderOverlay(); return; }
   const m = G.map, [cx, cy] = camera();
@@ -1790,7 +1812,7 @@ window.addEventListener('keydown', e => {
   if (e.repeat) return;
   if (e.code === 'Escape') { if (G.map && !G.script && !G.wait && !G.menuOpen) G.menuReq = !G.menuReq; return; }   // 0x42EFB6 : un 2e appui annule
   if (G.choice && e.code in KEYS) { moveChoice(KEYS[e.code]); return; }
-  if (ok) { if (G.wait) keyWait(); else if (G.hero.routeMode === 0x1c) action(false); }
+  if (ok) { if (G.wait) keyWait(); else if (G.hero.routeMode === 0x1c && !G.menuOpen) action(false); }
 });
 window.addEventListener('keyup', e => { if (G) G.keys.delete(e.code); });
 window.addEventListener('blur', () => { if (G) { G.keys.clear(); G.tapped.clear(); } });
@@ -1814,6 +1836,7 @@ cv.addEventListener('mousemove', e => {
 cv.addEventListener('click', e => {
   if (!G) return;
   cv.focus();
+  G.lastClick = { y: screenPoint(e)[1], t: performance.now() };
   if (G.wait && G.wait.menu) {           // menu : clic sur une ligne pour la choisir, sur << >> pour changer de page
     const w = G.wait.menu, [px, py] = screenPoint(e);
     if (w.cursor === false) { menuAnswer(0); return; }

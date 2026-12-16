@@ -389,7 +389,7 @@ Fichier .sav de l'original (0x424576) ✅, vérifié sur une sauvegarde de Wolf 
 Le lecteur lit ces fichiers (sauf avec un véhicule ⬜) et les convertit dans son propre état.
 Le lecteur écrit son propre format (JSON « lecteur-web-rpg95 », extension .sav) avec ces informations.
 
-## Combats (étape 4, en cours)
+## Combats (étape 4)
 
 **Données** (chargées au lancement, 0x41ECEE et 0x42E560) ✅ :
 - `CHARA.DAT` : 100 monstres de 0xB8 octets en jeu + 0xB8FA, même structure que les fiches des personnages. Champs recopiés dans le combattant (0x422B13) : PV +6 (→ +2 et +6), PM +0xC (→ +0xA et +0xC), vitesse +0x12, défense +0x18, attaque +0x1A, EXP +0x1E (u32), or +0x22 (u32), +0x26 et +0x2A ⬜, nom +0x2C, efficacité des magies +0x41 (100 octets), actions +0xA5 (10 octets ⬜). État +0x28 et +0x1C remis à 0.
@@ -469,6 +469,14 @@ Le lecteur écrit son propre format (JSON « lecteur-web-rpg95 », extension .sa
 - Pendant les actions, la fenêtre des commandes disparaît ; chaque action affiche un message d'environ 1 s : « WolfburnerAttack », « Goblin 15 degats causés. », « Capitaine Goblin hit!! », « Wolfburneresquive l'attaque. », « Goblins'est mis en position de defense. », « Wolfburner 6 dommages reçus. », « Goblinest battu. » (le monstre disparaît), « Goblins'est echappé. » (le monstre disparaît), « WolfburnerEchappé. ». Les PV de l'équipe sont mis à jour à chaque coup.
 - Objets sans objet utilisable : fenêtre d'une ligne « Tu n'as aucun objet utilisable en combat », posée sur la ligne « Objets ».
 - Fuite réussie : noir, puis la carte réapparaît en rectangle qui s'ouvre depuis le centre ❓ (transition système n° 2 = 14 attendue).
+
+**Choix de la cible d'une magie** (0x433A62, avec 0x4250EF) ✅ : type < 11 → les ennemis (type 1 : tous, sans choix ; sinon liste des ennemis en x = 180, 160 px de large) ; type ≥ 11 → l'équipe (12 et 21 : tous, sans choix ; 20 : liste des champs magiques ; sinon liste des personnages). La liste est centrée en hauteur sur y = 250 en combat (100 hors combat) ou sur la souris.
+
+**Durée des messages** (0x42B2F1) ✅ : fenêtre 456 × 92 en x = 92, y = 32 en combat et 360 hors combat ; attente = secondes × délai des messages du projet (0x46A268, en dixièmes), au moins un dixième ; une touche l'abrège.
+
+**Défaite** (0x420703) ✅ : le script en cours s'arrête (0x42FE86), puis le script de `EVE99999.DAT` (page 1) se joue sans événement ; dans Wolf : « Ca en est fini de toi ! » puis la commande 30 (fin de la partie). Si ce script ne termine pas la partie, la carte réapparaît (transition système n° 1) et le jeu continue.
+
+**Dans le lecteur** (`combat.js`) : tout ce qui précède est repris. Restent ⬜ : les animations des armes et des magies (`anm*.bmp`, 0x42A760, et l'effet d'écran des animations sur l'équipe), la musique et les bruitages (étape 5). Hypothèses ❓ : la disparition d'un monstre (fondu en 3 étapes de 40 ms à la place de l'effet n° 3 sur son rectangle), la durée d'une image du pas en avant d'un ennemi (30 ms), la valeur du compteur de sommeil à l'endormissement (0), le mot +4 des personnages retiré de l'efficacité des magies 0 à 10 (0), l'état affiché quand il y en a plusieurs (le premier : poison, paralysie, mutisme, confusion, sommeil ; « Inconcient » à 0 PV), les ~3,5 s de noir au début (le lecteur n'attend que les 300 ms de 0x422B13), le décor et les monstres affichés avec leurs propres couleurs (comme les images plein écran).
 
 ## Installeur (pour mémoire)
 

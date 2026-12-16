@@ -345,7 +345,36 @@ Nombre d'un objet pour les conditions de page (0x41F00D) : inventaire + objets p
 **Menu** : touche Échap (0x42EFB6 → drapeau +0xB872, hors combat et sans fenêtre ouverte) ; ouvert par la boucle principale (0x41FDCB → 0x42DBA9). Fenêtre de liste (0x41072B, au style de l'option « fenêtres transparentes ») en (40, 110) : STRINGS 0-4 puis « System » (0x423709(3)) ; « Ordre » est masqué avec un seul personnage ✅. Disposition des fenêtres relevée sur les captures du jeu original : message bref (0x42B2F1) dans la fenêtre de message du bas ; « rien à afficher » (STRINGS 90, 91, 94) dans une fenêtre d'une ligne en (100, 126) qui déborde à droite, effacée au bout de 2 s (observé) ; on ne peut pas déséquiper, seulement remplacer ; choix du personnage (avec « MP x / y » pour Magie), emplacements STRINGS 10-14, listes d'objets de 8 lignes avec « (nombre) », « ( page /pages ) » et boutons << >>, fenêtre Status 477 × 229.
 System (0x423709(4)) : Save Game, Load Game, Screen Mode, Version, Exit.
 
-**Sauvegarde** : dans le menu System, et aussi par la commande 52 avec p1 ∉ {11, 12} ouvre la boîte « Save game » de Windows (0x432F43 → 0x4247E5, fichiers `*.sav`) ; Wolf a 8 points de sauvegarde (p1 = 0). Le chargement se fait au démarrage (0x41FC50 → 0x424957, « This is an old save game » si la version diffère) ⬜.
+**Écran d'accueil** (0x41FA96) ✅ : `title.bmp` du dossier du jeu, centré, avec sa propre palette (0x434A5C(2)) ; choix « Nouveau / Charger » (0x42DD9B, x = −1 : centré) dont le haut est à 3/4 de l'image (haut + h − h/4, 0x434DFD), ou y = 250 sans image. Nouveau : fondu au noir puis début de partie ; Charger : boîte « Ouvrir » (0x424957), retour à l'accueil si elle est annulée.
+
+**Sauvegarde** : menu System → Save Game, ou commande 52 avec p1 ∉ {11, 12} (0x432F43) → boîte « Save game » de Windows (0x4247E5, `*.sav`) → écriture 0x424576. Wolf a 8 points de sauvegarde (p1 = 0).
+
+Fichier .sav de l'original (0x424576) ✅ pour l'ordre, ⬜ pour le contenu des blocs : c'est une copie brute de structures du moteur.
+
+| Taille | Source | Contenu |
+|---|---|---|
+| 30 | 0x461D90 | « RPGMakr95 » (le chargement refuse un autre en-tête : « This is an old save game ») |
+| 5 | 0x461DAE | version « 1.23 » |
+| 4 | 0x46A5E4 | n° de la carte |
+| 100 | [jeu + 0xB496] | ⬜ |
+| 4 | jeu + 0x1DE | ⬜ |
+| variable | 10 objets en [jeu + 0xB496] + n° × 10 + 6 | chacun écrit par sa propre méthode (vtable + 4) ⬜ |
+| 16 | jeu + 0xB76E | ⬜ (+0xB772 = taille de l'équipe) |
+| 0x370 | [jeu + 0x3036] | ⬜ |
+| 0x1140 | jeu + 0x1080E | fiches des personnages (0x1083E…) et équipement (0x10E02), magies (0x10E2A) |
+| 200 | [jeu + 0x10DFE] | inventaire (100 × u16) |
+| 4 | jeu + 0x11176 | or |
+| 128 | 0x46DBA8 | interrupteurs (1024 bits) |
+| 12 × (12 + ligne) | 0x46EB0C | 12 blocs de 12 octets, chacun suivi d'un texte « %s\n » (musiques ?) ⬜ |
+| 12 + ligne | 0x46EB9C | idem ⬜ |
+| 12 | 0x46EBB4 | ⬜ |
+| 4 | [0x46EBC8] + 0x800 | teinte de l'écran (commande 29) |
+| 0x400 | palette | 256 couleurs de l'écran |
+| 0xCA | jeu + 0x326 | ⬜ |
+| 2 | jeu + 0x3F0 | ⬜ |
+| 4 | 0x46DC2C | ⬜ |
+
+Le lecteur écrit son propre format (JSON « lecteur-web-rpg95 », extension .sav) avec ces informations ; il reconnaît un .sav de l'original à son en-tête mais ne sait pas encore le lire ⬜.
 
 ## Installeur (pour mémoire)
 

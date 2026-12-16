@@ -152,12 +152,9 @@ async function openFolder(list) {
   $('transp').checked = !!(rpg.sysFlags & 0x10000);   // 0x41BE56 : option « fenêtres transparentes » du projet
   $('drop').style.display = 'none';
   $('log').innerHTML = '';
-  await loadMap(rpg.start.map, rpg.start.x, rpg.start.y);
+  G.fileList = list;
   cv.focus();
-  // 0x41FD03 : au début de la partie, le script de eve00000.dat (page 1) se joue sans événement
-  const start = await eventData(0);
-  if (start) await runScript(start, 0, null, 'départ');
-  else G.scr = 0;
+  await titleScreen();
 }
 
 async function ensureSheets(m) {
@@ -496,7 +493,11 @@ function tick() {                      // un top du moteur (0x420175 et suivante
 }
 function frame(now) {
   requestAnimationFrame(frame);
-  if (!G || !G.map) return;
+  if (!G) return;
+  if (!G.map) {                        // écran d'accueil : pas encore de carte
+    if (G.wait && G.wait.until !== undefined && now >= G.wait.until) endWait();
+    G.last = now; render(); return;
+  }
   const T = +$('tick').value;
   G.acc += Math.min(now - G.last, 250); G.last = now;
   if (G.wait && G.wait.until !== undefined && now >= G.wait.until) endWait();
@@ -621,7 +622,9 @@ async function execCommand(c, run, next) {
     case 51:                                                  // apparence d'origine de l'équipe
       for (const a of G.party) if (a.charIndex !== undefined) a.graphic = G.rpg.characters[a.charIndex].graphic;
       return 0;
-    case 52: if (c.p1 === 11 || c.p1 === 12) { G.flags.f46a260 = c.p1 - 11; return 0; } unsupported(c, 'option ' + c.p1); return 0;
+    case 52:                                                  // 0x432F1C : p1 = 11 / 12 option 0x46A260, sinon sauvegarde
+      if (c.p1 === 11 || c.p1 === 12) { G.flags.f46a260 = c.p1 - 11; return 0; }
+      closeMessage(); await saveGame(); return 0;
     case 53: for (const a of G.party) a.cls = c.p1; return 0;   // classe de passage de l'équipe
     case 11: unsupported(c, 'caractéristique'); return 0;
     case 16: case 17: unsupported(c, c.op === 16 ? 'PV' : 'PM'); return 0;
@@ -684,6 +687,7 @@ async function cmdChoice(c, run) {
 function choiceRect() {               // fenêtre de choix, en pixels du jeu
   ctx.font = FONT;
   const ch = G.choice, w = Math.max(...ch.items.map(t => ctx.measureText(t).width)) + 48, h = ch.items.length * LINE_H + 16;
+  if (ch.pos) return { x: (SCREEN_W - ch.pos.w) >> 1, y: ch.pos.y, w: ch.pos.w, h: ch.items.length * ch.rowH + 2 };   // x = -1 : centrée (0x41FB09)
   return { x: 100, y: 140, w, h };                    // arguments 0x64, 0x8C de 0x42DD9B ❓
 }
 function moveChoice(d) {
@@ -1009,12 +1013,13 @@ function drawUI() {
     wrapLines(m.text, m.w - 2 * PAD_X).slice(0, 4).forEach((l, i) => drawText(l, m.x + PAD_X, m.y + PAD_Y + i * LINE_H));
   }
   if (G.choice) {
-    const ch = G.choice, { x, y, w, h } = choiceRect();
+    const ch = G.choice, { x, y, w, h } = choiceRect(), RH = ch.rowH || LINE_H, P = ch.pad === undefined ? 8 : ch.pad;
     drawWindow(x, y, w, h);
     ch.items.forEach((t, i) => {
-      if (i === ch.sel) { ui.fillStyle = $('transp').checked ? 'rgba(255,255,255,0.3)' : '#000080'; ui.fillRect(x + 6, y + 8 + i * LINE_H - 1, w - 12, LINE_H); }
-      drawText(t, x + 24, y + 8 + i * LINE_H);
-      if (i === ch.sel && !$('transp').checked) { ui.fillStyle = '#fff'; ui.fillText(t, x + 24, y + 8 + i * LINE_H); }   // sélection Windows : blanc sur bleu
+      if (i === ch.sel) { ui.fillStyle = $('transp').checked ? 'rgba(255,255,255,0.3)' : '#000080'; ui.fillRect(x + (ch.pos ? 1 : 6), y + P + i * RH - (ch.pos ? 0 : 1), w - (ch.pos ? 2 : 12), RH); }
+      const tx = ch.center ? x + (w - ctx.measureText(t).width) / 2 : x + 24;
+      drawText(t, tx, y + P + i * RH + (ch.pos ? (RH - LINE_H) / 2 + 1 : 0));
+      if (i === ch.sel && !$('transp').checked) { ui.fillStyle = '#fff'; ui.fillText(t, tx, y + P + i * RH + (ch.pos ? (RH - LINE_H) / 2 + 1 : 0)); }   // sélection Windows : blanc sur bleu
     });
   }
   if (G.over) {
@@ -1309,11 +1314,134 @@ async function menuSystem() {
   const w = menuWin({ x: 80, y: 105, w: 200, items: ['Save Game', 'Load Game', 'Screen Mode', 'Version', 'Exit'] });
   const k = await pick(w);
   closeWin(w);
-  if (k === 0 || k === 1) log('sauvegarde et chargement : prochaine étape');
+  if (k === 0) await saveGame();
+  else if (k === 1) { if (await loadGame()) return true; }
   else if (k === 2) { if (document.fullscreenElement) document.exitFullscreen(); else $('view').requestFullscreen().catch(() => {}); }
   else if (k === 3) await flash(`${G.rpg.title} ${G.rpg.version}\nLecteur web RPG Maker 95`, 2);
-  else if (k === 4) { G.over = true; return true; }
+  else if (k === 4) { setTimeout(() => openFolder(G.fileList), 0); return true; }   // Exit : le lecteur revient à l'écran d'accueil
   return false;
+}
+
+// ============================================================================
+// Écran d'accueil, sauvegarde et chargement (étape 3)
+// ============================================================================
+// Écran d'accueil (0x41FA96) : title.bmp du dossier du jeu, centré, avec sa propre palette (0x434A5C(2)) ;
+// choix « Nouveau / Charger » centré, en haut à 3/4 de l'image (0x434DFD), ou en y = 250 sans image.
+async function titleScreen() {
+  G.map = null; G.scr = -1; G.picture = null;
+  let y = 250;
+  const f = G.folder.get('title.bmp');
+  if (f) {
+    const img = await RPG95.loadImage(f), w = Math.min(img.width, SCREEN_W), h = Math.min(img.height, SCREEN_H);
+    const top = Math.max(0, (SCREEN_H - h) >> 1);
+    G.picture = { img, x: Math.max(0, (SCREEN_W - w) >> 1), y: top, w, h, black: true };
+    G.scr = -2;
+    y = top + h - (h >> 2);
+  }
+  for (;;) {
+    G.choice = { items: ['Nouveau', 'Charger'], sel: 0, pos: { y, w: 156 }, center: true, rowH: 21, pad: 1 };   // taille relevée sur une capture
+    await waitFor({ choice: true });
+    const sel = G.choice.sel;
+    G.choice = null;
+    if (sel === 0) { await newGame(); return; }
+    if (await loadGame()) return;          // chargement annulé ou impossible : retour à l'accueil
+  }
+}
+async function newGame() {
+  if (G.picture) await transition(14, true);   // 0x41FB8E : fondu au noir (0x432042(5))
+  G.picture = null; G.scr = -1;
+  await loadMap(G.rpg.start.map, G.rpg.start.x, G.rpg.start.y);
+  cv.focus();
+  // 0x41FD03 : au début de la partie, le script de eve00000.dat (page 1) se joue sans événement
+  const start = await eventData(0);
+  if (start) await runScript(start, 0, null, 'départ');
+  else { G.scr = 3; await revealMap(); }
+}
+
+// ---------- Sauvegarde ----------
+// Le .sav de l'original (0x424576) est une copie brute de structures du moteur (voir FORMAT.md) : le lecteur écrit
+// son propre format (JSON) avec les mêmes informations. Comme l'original, on choisit le fichier dans une boîte
+// « Enregistrer sous » (File System Access API si le navigateur l'a, sinon un téléchargement).
+const SAVE_FORMAT = 'lecteur-web-rpg95';
+function saveData() {
+  const h = G.hero;
+  return {
+    format: SAVE_FORMAT, version: 1, game: G.rpg.title,
+    map: G.map.idx, x: h.x, y: h.y, face: h.face,
+    party: G.party.map(a => ({ charIndex: a.charIndex, graphic: a.graphic, speed: a.speed, cls: a.cls })),
+    chars: G.chars.map(c => Object.assign({}, c, { magic: [...c.magic] })),
+    inventory: G.inventory.slice(), gold: G.gold, switches: [...G.switches],
+    sysTrans: G.sysTrans.slice(), palStore: G.palStore.slice(), flags: G.flags,
+    actors: G.actors.map(a => ({ eventId: a.eventId, x: a.x, y: a.y, face: a.face, graphic: a.graphic, move: a.move, cooldown: a.cooldown })),
+  };
+}
+async function saveGame() {
+  const text = JSON.stringify(saveData());
+  const name = `${(G.rpg.title || 'partie').replace(/[\\/:*?"<>|]/g, '_')}.sav`;
+  try {
+    if (window.showSaveFilePicker) {
+      const h = await showSaveFilePicker({ suggestedName: name, types: [{ description: 'RPG NVS game', accept: { 'application/octet-stream': ['.sav'] } }] });
+      const w = await h.createWritable(); await w.write(text); await w.close();
+    } else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' })); a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+    log(`partie sauvegardée : ${escapeHtml(name)}`);
+    return true;
+  } catch (e) {
+    if (e && e.name === 'AbortError') return false;       // boîte fermée sans choisir
+    console.error(e); log('<b>Sauvegarde impossible</b>', String(e)); return false;
+  }
+}
+
+// ---------- Chargement (0x424957) ----------
+function chooseFile() {                    // boîte « Ouvrir » : File System Access API, sinon <input type=file>
+  if (window.showOpenFilePicker)
+    return showOpenFilePicker({ types: [{ description: 'RPG BMV game', accept: { 'application/octet-stream': ['.sav'] } }] })
+      .then(([h]) => h.getFile(), () => null);
+  return new Promise(res => {
+    const i = document.createElement('input'); i.type = 'file'; i.accept = '.sav';
+    i.onchange = () => res(i.files[0] || null);
+    i.oncancel = () => res(null);
+    i.click();
+  });
+}
+async function loadGame() {
+  const file = await chooseFile();
+  if (!file) return false;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (RPG95.cstr(bytes.subarray(0, 30)) === 'RPGMakr95') {   // sauvegarde du jeu original (en-tête de 0x424576)
+    await notice('Sauvegarde du jeu original : pas encore lisible par le lecteur.');
+    return false;
+  }
+  let s;
+  try { s = JSON.parse(RPG95.dec.decode(bytes)); } catch (e) { s = null; }
+  if (!s || s.format !== SAVE_FORMAT) { await notice("Can't read this file!!!"); return false; }   // 0x424AE9
+  if (s.game !== G.rpg.title) { await notice('Cette sauvegarde est celle d\'un autre jeu.'); return false; }
+  await applySave(s);
+  return true;
+}
+async function applySave(s) {
+  closeMessage();
+  if (G.scr !== -1) await transition(14, true);   // 0x424B96 : fondu au noir
+  G.picture = null; G.scr = 3;
+  G.inventory = s.inventory.slice(); G.gold = s.gold; G.switches = new Set(s.switches);
+  G.sysTrans = s.sysTrans.slice(); G.palStore = s.palStore.slice(); G.pal = s.palStore.slice(); G.flags = s.flags || {};
+  G.chars = s.chars.map(c => Object.assign({}, c, { magic: Uint8Array.from(c.magic) }));
+  G.party = s.party.map(p => Object.assign(newActor(), p));
+  G.hero = G.party[0];
+  G.partyMask = G.party.reduce((m, a) => a.charIndex !== undefined ? m | (1 << a.charIndex) : m, 0);
+  restoreMapPalette();
+  await loadMap(s.map, s.x, s.y);
+  for (const a of G.party) { a.face = a.faceNext = a.drawDir = s.face; }
+  for (const o of s.actors) {
+    const a = G.actors.find(e => e.eventId === o.eventId);
+    if (a) { a.x = a.tx = o.x; a.y = a.ty = o.y; a.face = a.faceNext = a.drawDir = o.face; a.graphic = o.graphic; a.move = o.move; a.cooldown = o.cooldown; }
+  }
+  G.refresh = true;
+  await revealMap();
+  cv.focus();
 }
 
 // ---------- Dessin ----------
@@ -1383,12 +1511,12 @@ function render() {
   dctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 function renderGame() {
-  const m = G.map, [cx, cy] = camera();
   ctx.imageSmoothingEnabled = false;
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
   if (G.trans) { ctx.drawImage(G.trans.scr, 0, 0); return; }
-  // écran noir (début, carte pas encore révélée) ou image sur fond noir
-  if (G.scr < 0 || G.scr >= 2 || (G.picture && G.picture.black)) { renderOverlay(); return; }
+  // écran noir (début, carte pas encore révélée, écran d'accueil) ou image sur fond noir
+  if (!G.map || G.scr < 0 || G.scr >= 2 || (G.picture && G.picture.black)) { renderOverlay(); return; }
+  const m = G.map, [cx, cy] = camera();
   const x0 = Math.floor(cx / 32), y0 = Math.floor(cy / 32), ox = cx - x0 * 32, oy = cy - y0 * 32;
   for (let j = 0; j <= 15; j++) for (let i = 0; i <= 20; i++) {
     let x = x0 + i, y = y0 + j;
@@ -1430,6 +1558,7 @@ function fitCanvas() {
 // ---------- Panneau ----------
 let infoCache = '';
 function showInfo() {
+  if (!G.map) return;
   const h = G.hero, m = G.map, t = m.tiles[h.y * m.w + h.x];
   const rows = [
     ['Carte', `${m.idx}. ${m.name}`], ['Taille', `${m.w}×${m.h}` + (G.wrap ? ' (boucle)' : '')],
@@ -1466,7 +1595,7 @@ window.addEventListener('keydown', e => {
     return;
   }
   if (e.repeat) return;
-  if (e.code === 'Escape') { if (!G.script && !G.wait && !G.menuOpen) G.menuReq = !G.menuReq; return; }   // 0x42EFB6 : un 2e appui annule
+  if (e.code === 'Escape') { if (G.map && !G.script && !G.wait && !G.menuOpen) G.menuReq = !G.menuReq; return; }   // 0x42EFB6 : un 2e appui annule
   if (G.choice && e.code in KEYS) { moveChoice(KEYS[e.code]); return; }
   if (ok) { if (G.wait) keyWait(); else if (G.hero.routeMode === 0x1c) action(false); }
 });
@@ -1477,7 +1606,8 @@ function screenPoint(e) {              // position de la souris en pixels du jeu
   return [(e.clientX - r.left) * SCREEN_W / r.width, (e.clientY - r.top) * SCREEN_H / r.height];
 }
 function choiceAt(px, py) {            // n° de la réponse sous la souris, ou -1
-  const { x, y, w } = choiceRect(), i = Math.floor((py - (y + 8 - 1)) / LINE_H);
+  const ch = G.choice, RH = ch.rowH || LINE_H, P = ch.pad === undefined ? 8 : ch.pad;
+  const { x, y, w } = choiceRect(), i = Math.floor((py - (y + P - (ch.pos ? 0 : 1))) / RH);
   return px >= x && px < x + w && i >= 0 && i < G.choice.items.length ? i : -1;
 }
 // Ajout du lecteur (l'original ne gère que le clavier) : un clic n'importe où dans l'écran passe un message ou
@@ -1521,7 +1651,7 @@ cv.addEventListener('contextmenu', e => {   // clic droit : comme Échap (ouvre 
   if (!G) return;
   e.preventDefault();
   if (G.wait && G.wait.menu) menuAnswer(-1);
-  else if (!G.script && !G.wait && !G.menuOpen) G.menuReq = true;
+  else if (G.map && !G.script && !G.wait && !G.menuOpen) G.menuReq = true;
 });
 $('mapSel').addEventListener('change', e => { G.picture = null; G.scr = 0; loadMap(+e.target.value, G.hero.x, G.hero.y).then(() => cv.focus()); });
 $('dir').addEventListener('change', e => { if (e.target.files.length) openFolder(e.target.files); });

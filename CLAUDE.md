@@ -39,7 +39,8 @@ Langue du projet, des commentaires et de l'interface : **français**.
   - [x] effets d'écran de la commande 29 (éclairs, tremblements, palette)
 - [ ] Étape 3 : menus, inventaire, sauvegarde
   - [x] menu Échap : Objets (effets hors combat), Équipement, Status, Ordre, liste des magies, System
-  - [ ] sauvegarde et chargement (.sav), écran d'accueil Nouveau / Charger
+  - [x] écran d'accueil Nouveau / Charger, sauvegarde et chargement (format du lecteur)
+  - [ ] lire les .sav du jeu original
   - [ ] magies hors combat, objets de type 9
 - [ ] Étape 4 : combats (formules exactes reprises de l'exe)
 - [ ] Étape 5 : musique MIDI (synthé intégré) et bruitages WAV

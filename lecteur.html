@@ -1905,13 +1905,16 @@ const DEFAULT_BANK = 'sons/banque.sf2';
 const bankOpt = v => $('bankSel').querySelector(`option[value="${v}"]`);
 async function initBank() {
   const pref = localStorage.getItem('rpg95-banque') || 'auto';
-  const hasDefault = await SON.useDefaultBank(DEFAULT_BANK);
+  let hasDefault = false;
+  try { hasDefault = (await fetch(DEFAULT_BANK, { method: 'HEAD' })).ok; } catch (e) {}   // absente en file:// ou si le site ne l'a pas
   bankOpt('default').hidden = !hasDefault;
+  const storedName = await SON.storedBankName();
+  if (storedName) { bankOpt('stored').hidden = false; bankOpt('stored').textContent = storedName; }
   let stored = false;
   if (pref !== 'synth' && pref !== 'default') stored = await SON.useStoredBank();
   if (stored) { bankOpt('stored').hidden = false; bankOpt('stored').textContent = SON.bankName; $('bankSel').value = 'stored'; return; }
   if (pref === 'synth' || !hasDefault) { SON.setBank(null); $('bankSel').value = 'synth'; return; }
-  await SON.useDefaultBank(DEFAULT_BANK); $('bankSel').value = 'default';
+  if (await SON.useDefaultBank(DEFAULT_BANK)) $('bankSel').value = 'default'; else { SON.setBank(null); $('bankSel').value = 'synth'; }
 }
 let bankBefore = 'synth';
 $('bankSel').addEventListener('focus', e => { bankBefore = e.target.value; });

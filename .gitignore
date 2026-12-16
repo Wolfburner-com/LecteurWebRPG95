@@ -35,3 +35,6 @@ captures/
 # Banques d instruments de Windows (gm.dls) : jamais dans le dépôt
 *.dls
 *.DLS
+
+# Banque d instruments servie avec le lecteur (GeneralUser GS, 32 Mo) : copiée sur le site, pas dans le dépôt
+sons/*.sf2

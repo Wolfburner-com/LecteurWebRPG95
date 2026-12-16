@@ -621,10 +621,11 @@ const SON = (() => {
     try { const rs = await fetch(url); if (!rs.ok) return false; const b = parseBank(await rs.arrayBuffer()); if (!b) return false; setBank(b, baseName(url)); return true; }
     catch (e) { return false; }
   }
+  async function storedBankName() { const r = await idb('readonly', st => st.get('banque')).catch(() => null); return r ? r.name : null; }
   async function forgetBank() { await idb('readwrite', st => st.delete('banque')).catch(() => {}); }
 
   return {
-    useBankFile, useStoredBank, useDefaultBank, forgetBank, setBank, parseBank,
+    useBankFile, useStoredBank, useDefaultBank, forgetBank, storedBankName, setBank, parseBank,
     get bankName() { return bankName; },
     get debug() { return { ctx, master }; },   // pour les tests (niveau du signal)
     setFolder(fn) { getFile = fn; cache.clear(); },

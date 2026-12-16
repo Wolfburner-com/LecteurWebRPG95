@@ -123,7 +123,7 @@ function newActor() {               // constructeur 0x41C72C
 }
 
 // ---------- Chargement ----------
-async function openFolder(list) {
+async function openFolder(list, splash = true) {
   const folder = RPG95.gameFolder(list);
   const rpgFile = folder.rpg();
   if (!rpgFile) { alert("Aucun fichier .RPG trouvé dans ce dossier."); return; }
@@ -172,6 +172,7 @@ async function openFolder(list) {
   $('log').innerHTML = '';
   G.fileList = list;
   cv.focus();
+  if (splash) await splashScreens();
   await titleScreen();
 }
 
@@ -660,7 +661,7 @@ async function execCommand(c, run, next) {
       closeMessage(); SON.stopMusic();
       await screenEffect(5, [0, 0, 0, 0], false);
       G.over = true; log('<b>Fin de la partie</b>');
-      setTimeout(() => openFolder(G.fileList), 0);
+      setTimeout(() => openFolder(G.fileList, false), 0);
       return 0;
     case 31:                                                  // retour à la carte après une image (0x431455)
       closeMessage();
@@ -1745,13 +1746,37 @@ async function menuSystem() {
   else if (k === 1) { if (await loadGame()) return true; }
   else if (k === 2) { if (document.fullscreenElement) document.exitFullscreen(); else $('view').requestFullscreen().catch(() => {}); }
   else if (k === 3) await flash(`${G.rpg.title} ${G.rpg.version}\nLecteur web RPG Maker 95`, 2);
-  else if (k === 4) { setTimeout(() => openFolder(G.fileList), 0); return true; }   // Exit : le lecteur revient à l'écran d'accueil
+  else if (k === 4) { setTimeout(() => openFolder(G.fileList, false), 0); return true; }   // Exit : le lecteur revient à l'écran d'accueil
   return false;
 }
 
 // ============================================================================
 // Écran d'accueil, sauvegarde et chargement (étape 3)
 // ============================================================================
+// Écrans de démarrage (0x41F983) : au lancement, les bitmaps 1 (ASCII) puis 2 (RPG Maker 95) de l'exe sont montrés
+// centrés sur fond noir, avec leur propre palette (0x434A5C(0), (1)), 3 s chacun (0x428135(30) : la touche abrège) ;
+// palette vers le noir après le premier (0x432042(5)), écran effacé après le second. L'exe ne les remontre pas
+// ensuite (un chargement annulé revient à 0x41FA98). Le lecteur les lit dans l'exe du dossier du jeu, s'il y en a un.
+async function splashScreens() {
+  let pics = null;
+  for (const f of G.folder.files.values()) {
+    if (!/\.exe$/i.test(f.name) || f.size > 8e6) continue;
+    const m = RPG95.exeBitmaps(await f.arrayBuffer());
+    if (m.has(1) && m.has(2)) { pics = [m.get(1), m.get(2)]; break; }
+  }
+  if (!pics) return;
+  for (let k = 0; k < 2; k++) {
+    let img;
+    try { img = await RPG95.loadImage(pics[k]); } catch (e) { continue; }
+    const w = Math.min(img.width, SCREEN_W), h = Math.min(img.height, SCREEN_H);
+    G.picture = { img, x: Math.max(0, (SCREEN_W - w) >> 1), y: Math.max(0, (SCREEN_H - h) >> 1), w, h, black: true };
+    G.scr = -2;
+    await waitTenths(30);
+    if (k === 0) await transition(14, true);   // 0x41F9B7 : palette vers le noir
+  }
+  G.picture = null; G.scr = -1;                // 0x41FA50 : écran effacé
+}
+
 // Écran d'accueil (0x41FA96) : title.bmp du dossier du jeu, centré, avec sa propre palette (0x434A5C(2)) ;
 // choix « Nouveau / Charger » centré, en haut à 3/4 de l'image (0x434DFD), ou en y = 250 sans image.
 async function titleScreen() {

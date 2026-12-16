@@ -46,7 +46,7 @@ Langue du projet, des commentaires et de l'interface : **français**.
   - [x] commande 46 : interdire la téléportation magique
 - [x] Étape 3 : menus, inventaire, sauvegarde
   - [x] menu Échap : Objets (effets hors combat), Équipement, Status, Ordre, liste des magies, System
-  - [x] écran d'accueil Nouveau / Charger, sauvegarde et chargement (format du lecteur)
+  - [x] écrans de démarrage (logos ASCII et RPG Maker lus dans l'exe du joueur), écran d'accueil Nouveau / Charger, sauvegarde et chargement (format du lecteur)
   - [x] lire les .sav du jeu original (à bord d'un véhicule : d'après l'exe, pas encore vérifié sur un fichier)
   - [x] magies hors combat (soins, états, réveil) et parchemins
   - [x] téléportation et fuite (champs magiques, commandes 34 et 45), objets de type 9

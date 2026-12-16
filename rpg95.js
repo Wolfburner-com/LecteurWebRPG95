@@ -160,6 +160,42 @@ const RPG95 = (() => {
     };
   }
 
+  // Images bitmap intégrées à un exe Windows (ressources RT_BITMAP) : renvoie une Map n° → Blob .bmp.
+  // Les écrans de démarrage du jeu sont les bitmaps 1 et 2 de game.exe (0x434A5C) : on les lit dans l'exe du joueur.
+  function exeBitmaps(buf) {
+    const v = new DataView(buf), out = new Map();
+    try {
+      if (v.getUint16(0, true) !== 0x5A4D) return out;
+      const pe = v.getUint32(0x3C, true);
+      if (v.getUint32(pe, true) !== 0x4550) return out;
+      const nSec = v.getUint16(pe + 6, true), optSize = v.getUint16(pe + 20, true), opt = pe + 24;
+      const dirs = opt + (v.getUint16(opt, true) === 0x20B ? 112 : 96);
+      const resRva = v.getUint32(dirs + 2 * 8, true);
+      if (!resRva) return out;
+      const secs = [];
+      for (let i = 0, p = opt + optSize; i < nSec; i++, p += 40)
+        secs.push({ va: v.getUint32(p + 12, true), size: Math.max(v.getUint32(p + 8, true), v.getUint32(p + 16, true)), raw: v.getUint32(p + 20, true) });
+      const off = rva => { const s = secs.find(s => rva >= s.va && rva < s.va + s.size); return s ? rva - s.va + s.raw : -1; };
+      const base = off(resRva);
+      const entries = d => { const n = v.getUint16(base + d + 12, true) + v.getUint16(base + d + 14, true), r = [];
+        for (let i = 0; i < n; i++) { const e = base + d + 16 + 8 * i; r.push({ id: v.getUint32(e, true), to: v.getUint32(e + 4, true) }); } return r; };
+      const types = entries(0).find(e => e.id === 2);                      // RT_BITMAP
+      if (!types || !(types.to & 0x80000000)) return out;
+      for (const e of entries(types.to & 0x7FFFFFFF)) {
+        if (e.id & 0x80000000 || !(e.to & 0x80000000)) continue;         // ressources nommées : sans objet
+        const lang = entries(e.to & 0x7FFFFFFF)[0]; if (!lang) continue;
+        const de = base + (lang.to & 0x7FFFFFFF), o = off(v.getUint32(de, true)), size = v.getUint32(de + 4, true);
+        if (o < 0) continue;
+        const dib = new Uint8Array(buf, o, size), hs = v.getUint32(o, true), bpp = v.getUint16(o + 14, true), comp = v.getUint32(o + 16, true);
+        const nPal = v.getUint32(o + 32, true) || (bpp <= 8 ? 1 << bpp : 0);
+        const h = new DataView(new ArrayBuffer(14));                        // en-tête de fichier BMP ajouté
+        h.setUint16(0, 0x4D42, true); h.setUint32(2, 14 + size, true); h.setUint32(10, 14 + hs + 4 * nPal + (comp === 3 ? 12 : 0), true);
+        out.set(e.id, new Blob([h.buffer, dib], { type: 'image/bmp' }));
+      }
+    } catch (e) { /* exe illisible : pas d'images */ }
+    return out;
+  }
+
   // Lecture d'un dossier glissé-déposé
   async function filesFromDrop(e) {
     const out = [];
@@ -223,5 +259,5 @@ const RPG95 = (() => {
     return dec.decode(new Uint8Array(buf)).split('\n').slice(0, 150).map(l => l.replace(/\r$/, ''));
   }
 
-  return { dec, readerOf, cstr, parseRPG, parseEvent, loadImage, keyTransparent, gameFolder, filesFromDrop, parseTable, parseStrings, parseMonsters, parseParties, parseMonsterPics };
+  return { dec, readerOf, cstr, parseRPG, parseEvent, loadImage, keyTransparent, gameFolder, exeBitmaps, filesFromDrop, parseTable, parseStrings, parseMonsters, parseParties, parseMonsterPics };
 })();

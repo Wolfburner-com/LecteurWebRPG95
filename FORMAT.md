@@ -389,6 +389,18 @@ Fichier .sav de l'original (0x424576) ✅, vérifié sur une sauvegarde de Wolf 
 Le lecteur lit ces fichiers (sauf avec un véhicule ⬜) et les convertit dans son propre état.
 Le lecteur écrit son propre format (JSON « lecteur-web-rpg95 », extension .sav) avec ces informations.
 
+## Combats (étape 4, en cours)
+
+**Données** (chargées au lancement, 0x41ECEE et 0x42E560) ✅ :
+- `CHARA.DAT` : 100 monstres de 0xB8 octets en jeu + 0xB8FA, même structure que les fiches des personnages. Champs recopiés dans le combattant (0x422B13) : PV +6 (→ +2 et +6), PM +0xC (→ +0xA et +0xC), vitesse +0x12, défense +0x18, attaque +0x1A, EXP +0x1E (u32), or +0x22 (u32), +0x26 et +0x2A ⬜, nom +0x2C, efficacité des magies +0x41 (100 octets), actions +0xA5 (10 octets ⬜). État +0x28 et +0x1C remis à 0.
+- `EPARTY.DAT` : 250 groupes de 128 octets en jeu + 0x32E6 : u16 décor (fichier `bg%02d.bmp` avec ce n° + 1, 0x423188), u16 ⬜, u32 nombre de monstres, puis 10 × (u32 n° du monstre, u32 x, u32 y). x, y = coin haut-gauche de l'image (0x42345D). Wolf : 21 groupes non vides.
+- `MONSTPIC.DAT` : 100 images à la suite : u16 largeur, u16 hauteur, pixels 8 bits (lignes de bas en haut, copiés tels quels dans une DIB, 0x422A71), palette 256 × 4 octets BGRx. Couleur transparente : le pixel en haut à gauche (0x4176FC → 0x417641 avec −1). Vérifié en dessinant les groupes 0 et 2 de Wolf.
+- Combattants : 10 ennemis de 0xB8 octets en jeu + 0x100DE (nombre en jeu + 0x100DA), l'équipe en jeu + 0x1083E.
+
+**Commande 4** (0x432648) ✅ : jeu + 0x322 := p3 (fuite permise ? ⬜) ; p2 = 0 → p2 := p1 ; groupe tiré au hasard entre p1 et p2 (inclus), puis 0x434332(groupe − 1).
+
+**Début et fin** (0x434332) : rien si le groupe est vide ; jeu + 0xB79E := 1 (en combat) ; le menu se ferme ; musique de combat (bloc système 0x46EB60) ; éclair blanc à 200 % (0x419A79) ; transition système n° 1 vers le noir, puis la carte s'efface ; préparation 0x422B13 (fenêtres : message 456 × 92 en (92, 10) ; équipe 600 × 100 en (20, 362), colonnes « Name », PV, PM, « Status » ; commandes ⬜) ; boucle de messages Windows jusqu'à la fin (0x423EE2 / 0x423F48 = 2, jeu + 0x86, ou téléportation jeu + 0x125B6) ⬜ ; transition système n° 2 (13 après une téléportation) ; les personnages à PV < 0 ont leur état remis à 0 ⬜.
+
 ## Installeur (pour mémoire)
 
 - InstallShield 3 : `_SETUP.1` et `_SETUP.LIB` sont des archives `13 5D 65 8C`, compressées en PKWARE DCL implode (`tools/blast.py`, `tools/is3x.py`).

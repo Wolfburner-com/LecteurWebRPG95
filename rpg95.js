@@ -176,10 +176,46 @@ const RPG95 = (() => {
     }
     return out;
   }
+  // CHARA.DAT (0x42E560) : 100 monstres de 0xB8 octets, même structure que les fiches des personnages, en jeu + 0xB8FA.
+  // Champs recopiés dans le combattant par 0x422B13 : PV +6, PM +0xC, vitesse +0x12, défense +0x18, attaque +0x1A,
+  // EXP +0x1E, or +0x22, +0x26 et +0x2A ⬜, nom +0x2C, efficacité des magies +0x41 (100 octets), actions +0xA5 (10 octets ⬜)
+  function parseMonsters(buf) {
+    const b = new Uint8Array(buf), v = new DataView(buf), out = [];
+    for (let i = 0; i < 100 && (i + 1) * 0xb8 <= b.length; i++) {
+      const o = i * 0xb8, h = k => v.getInt16(o + k, true);
+      out.push({ id: i, name: cstr(b.subarray(o + 0x2c, o + 0x41)), hp: h(6), mp: h(0xc), speed: h(0x12), dfn: h(0x18), atk: h(0x1a),
+        exp: v.getInt32(o + 0x1e, true), gold: v.getInt32(o + 0x22, true), w26: h(0x26), w2a: h(0x2a),
+        res: b.slice(o + 0x41, o + 0xa5), acts: b.slice(o + 0xa5, o + 0xaf), raw: b.slice(o, o + 0xb8) });
+    }
+    return out;
+  }
+  // EPARTY.DAT (0x41ED42, en jeu + 0x32E6) : 250 groupes de 128 octets : u16 décor (bg n° + 1), u16 ⬜, u32 nombre de monstres,
+  // puis 10 × (u32 n° du monstre, u32 x, u32 y) (0x422B13)
+  function parseParties(buf) {
+    const v = new DataView(buf), out = [];
+    for (let i = 0; (i + 1) * 128 <= buf.byteLength; i++) {
+      const o = i * 128, n = v.getUint32(o + 4, true), mons = [];
+      for (let k = 0; k < Math.min(n, 10); k++) mons.push({ mon: v.getUint32(o + 8 + k * 12, true), x: v.getUint32(o + 12 + k * 12, true), y: v.getUint32(o + 16 + k * 12, true) });
+      out.push({ id: i, bg: v.getUint16(o, true), w2: v.getUint16(o + 2, true), mons });
+    }
+    return out;
+  }
+  // MONSTPIC.DAT (0x41EDAA, 0x42298F) : 100 images à la suite : u16 largeur, u16 hauteur, pixels 8 bits (w × h, lignes de bas en haut
+  // comme un BMP), palette 256 × 4 octets (BGRx). Couleur transparente : celle du pixel en haut à gauche (0x417641)
+  function parseMonsterPics(buf) {
+    const v = new DataView(buf), out = [];
+    let p = 0;
+    while (p + 4 <= buf.byteLength) {
+      const w = v.getUint16(p, true), h = v.getUint16(p + 2, true);
+      out.push({ w, h, pix: p + 4, pal: p + 4 + w * h });
+      p += 4 + 0x400 + w * h;
+    }
+    return out;
+  }
   // STRINGS.DAT (0x41C420) : 150 lignes lues avec fgets(256)
   function parseStrings(buf) {
     return dec.decode(new Uint8Array(buf)).split('\n').slice(0, 150).map(l => l.replace(/\r$/, ''));
   }
 
-  return { dec, readerOf, cstr, parseRPG, parseEvent, loadImage, keyTransparent, gameFolder, filesFromDrop, parseTable, parseStrings };
+  return { dec, readerOf, cstr, parseRPG, parseEvent, loadImage, keyTransparent, gameFolder, filesFromDrop, parseTable, parseStrings, parseMonsters, parseParties, parseMonsterPics };
 })();

@@ -26,7 +26,7 @@ const RPG95 = (() => {
     const nMusic = parseFloat(version) >= 0.96 ? 12 : 11;
     const music = [];
     for (let i = 0; i < nMusic; i++) { const a = r.u32(), b = r.u32(); music.push({ a, b, file: r.line() }); }
-    const sysMusic = [r.u32(), r.u32(), r.u32()];      // → 0x46EBB4 : musiques système (changées par la commande 50)
+    const sysTrans = [r.u32(), r.u32(), r.u32()];      // → 0x46EBB4 : transitions système (carte, début et fin de combat ; commande 50)
     const goldUnit = cstr(r.bytes(21));                // → 0x46A270 : unité de l'or ($U dans les messages)
     const itemMax = r.u32() & 0xffff;                  // → 0x46A26C : quantité maximale d'un objet
     const sysFlags = r.u32();                          // → 0x46A268 : bits 0-15 attente des messages (dixièmes de s), 16-31 options
@@ -64,7 +64,7 @@ const RPG95 = (() => {
         if (v & 0x8000) i += (v & 0x7fff) + 1; else m.events[i++] = v;
       }
     }
-    return { title, version, music, sysMusic, goldUnit, itemMax, msgWait, sysFlags, characters, inventory, gold, start, maps };
+    return { title, version, music, sysTrans, goldUnit, itemMax, msgWait, sysFlags, characters, inventory, gold, start, maps };
   }
 
   // eveNNNNN.dat (chargeurs 0x430050 et 0x42FF3F) :

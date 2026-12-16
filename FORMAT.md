@@ -31,7 +31,7 @@ Chaînes en Windows-1252. « ligne » = texte terminé par `\n` (lu par fgets).
 | 30 | titre, "RPG Maker 95" |
 | 5 | version, "1.23" |
 | N × (4 + 4 + ligne) | musiques système : N = 12 si version ≥ 0.96, sinon 11. Deux u32 (défaut 0x000A0032 et 0xA0 : volume/pan ? ❓) puis le nom du fichier (parfois un chemin absolu `C:\RPG95\Wolf\x.mid` : ne garder que le nom) |
-| 12 | → 0x46EBB4 : 3 × u32, musiques système (changées par la commande 50) ⬜ rôle exact |
+| 12 | → 0x46EBB4 : 3 × u32, **transitions système** ✅ : changement de carte (0x41F21E, 0x41F542), début de combat (0x4343F2), fin de combat (0x434534) ; changées par la commande 50 (Wolf : 5, 12, 14) |
 | 21 | → 0x46A270 : unité de l'or, code `$U` des messages ✅ (Wolf : « K.p. ») |
 | 4 | → 0x46A26C : quantité maximale d'un objet ✅ (Wolf : 99 ; borne de la commande 20) |
 | 4 | → 0x46A268 : bits 0-15 durée d'affichage d'un message, en dixièmes de seconde ✅ (Wolf : 20 = 2 s ; 0x430A9B) ; bit 16 → 0x46A24C : **fenêtres transparentes** ✅ (0x41BE56 ; fond noir transparent bordé de blanc, texte blanc ombré ; sinon fenêtres grises à la Windows 95 ; Wolf : oui, d'après les captures de l'utilisateur), bit 17 → 0x46A25C/60 ⬜ |
@@ -182,7 +182,7 @@ Après l'en-tête (offset 0x88), dans l'ordre ✅ (les 727 fichiers de Wolf se l
 | 28 | magasin ⬜ |
 | 29 | effet d'écran ❓ (p2 ressemble à une couleur RVB, p1 à une durée) ⬜ |
 | 30 | fin de la partie, retour au titre (0x432EE7) |
-| 31 | retour à la carte après une image, transition n° p1 (0x431455) ⬜ transitions |
+| 31 | retour à la carte après une image, transition n° p1 (0x431455), voir « Écran » |
 | 33, 35 | trajet n° p1 (chaînes de fin de fichier) imposé au héros (33) ou à l'événement (35) ; les codes de visibilité en tête sont appliqués tout de suite (0x41D1F2) |
 | 34, 46 | mots +0x3F0, +0x3EE := p1 ⬜ rôle |
 | 36, 37, 38, 39 | 0x46DC2C := 2, 3 (et 0x461D8C := événement), 1, 0 ⬜ rôle |
@@ -191,7 +191,7 @@ Après l'en-tête (offset 0x88), dans l'ordre ✅ (les 727 fichiers de Wolf se l
 | 42 | apparence de l'événement : p2 |
 | 44 | type de déplacement de l'événement := p1 |
 | 47, 48 | véhicules ⬜ (suspendent le script) |
-| 50 | musique système p1 := p2 (0x46EBB4) |
+| 50 | transition système p1 := p2 (0x46EBB4) |
 | 51 | apparence de l'équipe : celle des personnages |
 | 52 | p1 = 11 / 12 : 0x46A260 := 0 / 1 ; sinon 0x4247E5 ⬜ |
 | 53 | classe de passage de l'équipe := p1 |
@@ -238,7 +238,34 @@ Chaque personnage à l'écran (héros, compagnons, événements) est un objet de
   - Conséquence ✅ (capture de l'utilisateur) : après son premier pas vers le bas, le héros passe de la ligne 6 à la ligne 7 et y reste.
 - **Dessin** (0x42E642) : plan 0, puis 1, puis 2 ; dans chaque plan, ligne par ligne (case visée dès le 2e sous-pas) ; les événements avant l'équipe, le chef en dernier.
 - **Animation** (0x41C973) : à chaque top, le compteur +0x36 avance de 2 (de 9 pour les animations 19 et 20). Au-delà de `lenteur × 10 + 5`, l'étape +0x3A avance (au hasard pour l'animation 21). L'image (colonne de chara.bmp) vaut `étape & 1`. Direction affichée selon +0x4E : 18 celle du pas (marche sur place à l'arrêt), 19 tourne sur soi, 20 tourne dans l'autre sens, 21 direction au hasard, 22 fixe, 23 comme 18 sans changer d'image, 24 fixe sans changer d'image.
-- **Équipe** : tous les membres sont dessinés, à la suite du chef (0x42E749). La façon dont les compagnons suivent n'est pas encore lue ❓.
+- **Équipe** : tous les membres sont dessinés, à la suite du chef (0x42E749). Compagnons ✅ : quand le héros commence un pas (sous-pas = 1, 0x420200), sa direction (+0x26) entre en tête d'un historique de 8 (0x32C2, 0x420F03) ; puis chaque membre n° i, du dernier au 2e, reçoit la direction n° i de l'historique (0x420F2D → 0x41D55C, sans test de passage) et avance en même temps que le héros. Historique remis à -1 à chaque changement de carte (0x41F3AC).
+
+## Écran et transitions ✅ (sauf mention)
+
+**État de l'écran** (+0x2FFA) : -1 début de partie (noir), -2 début avec une image, 0 carte, 1 image sur la carte, 2 image sur fond noir, 3 noir, carte à révéler.
+- Téléportation (0x41F208) : sauf en -1 et 3, l'écran passe au noir avec la transition « carte » ; état 3.
+- Fin d'un script (0x42FF1D → 0x41F4CD) : si l'état n'est pas 0, la carte est redessinée et révélée avec la transition « carte » ; état 0. C'est aussi ce qui montre la carte après le script de départ.
+- Image (commande 26) : apparaît avec l'effet `p2 >> 16` dans son rectangle (0x4313A1) ; bit 3 de p2 : attendre la touche ; états 0 → 1, -1 → -2, avec le bit 2 (fond noir) > 0 → 2.
+- Commande 31 : -1 rien ; -2 vers le noir ; 1 de l'image à la carte, état 0 ; 2 vers le noir puis carte révélée ; sinon vers le noir, état 3.
+
+**Transitions** (0x4177D9 vers le noir ou vers l'image préparée, effets dans 0x418050 ; noms de l'éditeur). Les attentes sont actives sur GetTickCount (0x41C70E) et durent donc un nombre entier de pas d'horloge :
+
+| N° | Nom | Déroulement |
+|---|---|---|
+| 0 | Instant | copie d'un coup |
+| 1 | RandmBlockA | blocs de 8 px dans un ordre au hasard, sans attente |
+| 2, 3 | RandmBlckDwn, RandmBlockUp | idem, ordre de haut en bas (3 : de bas en haut) mélangé localement (échange avec un bloc jusqu'à 8 lignes plus loin) |
+| 4 | RandmBlockB | 64 étapes de 5 ms : dans chaque carré de 64 px, le bloc de 8 px d'un ordre tiré au hasard |
+| 5, 6 | HorzBlind, VertBlind | 16 étapes de 60 ms : une ligne (colonne) de pixels par bande de 16 |
+| 7 | HrzStrpe | une rangée de 8 px sur deux, du haut et du bas à la fois, 30 ms |
+| 8, 9 | VrtStrpe1, 2 | les colonnes de 8 px paires de gauche à droite, puis les impaires (9 : de droite à gauche), 10 ms |
+| 10 | BigWhirl | spirale de 10 × 10 cases depuis la case (4, 4), 3 ms par case |
+| 11 | SmlWhirl | spirale de cases de 8 px dans chaque carré de 64 px, sans attente ❓ (lu en partie) |
+| 12 | Quad | rectangle centré qui grandit en 16 étapes de 40 ms |
+| 13 | Msaic | image réduite (petit côté 8 px) puis agrandie, ×1,5 par étape de 2 ms jusqu'à la moitié de l'écran, puis nette |
+| 14 | Fade In/Out | palette vers le noir en 5 étapes puis vers la nouvelle en 8 (0x419A79, 0x419FDF) ; en 256 couleurs, étapes doublées et 30 ms chacune ❓ (mode d'affichage supposé) |
+
+Les effets sans attente dépendaient de la vitesse de la machine : le lecteur leur donne une cadence fixe ❓.
 - **Touche d'action** (Entrée, Espace) : 0x421279, voir « Scripts ».
 
 ## Installeur (pour mémoire)

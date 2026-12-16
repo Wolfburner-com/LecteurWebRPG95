@@ -127,9 +127,10 @@ async function openFolder(list) {
     rpg, folder, chara, sheets: {}, eventData: new Map(),
     party, hero: party[0], partyMask,
     inventory: rpg.inventory.slice(), gold: rpg.gold, switches: new Set(),
-    script: null, wait: null, msg: null, choice: null, picture: null, black: true, refresh: false, over: false,
-    sysMusic: rpg.sysMusic.slice(), flags: {},
-    map: null, actors: [], trail: [],
+    script: null, wait: null, msg: null, choice: null, picture: null, refresh: false, over: false,
+    scr: -1,                           // 0x2FFA : -1 début (noir), -2 début avec image, 0 carte, 1 image sur la carte, 2 image sur noir, 3 noir (carte à révéler)
+    trans: null, sysTrans: rpg.sysTrans.slice(), flags: {},
+    map: null, actors: [], hist: new Array(8).fill(-1),
     acc: 0, last: performance.now(), keys: new Set(), tapped: new Set(),
   };
   const sel = $('mapSel'); sel.innerHTML = '';
@@ -143,7 +144,7 @@ async function openFolder(list) {
   // 0x41FD03 : au début de la partie, le script de eve00000.dat (page 1) se joue sans événement
   const start = await eventData(0);
   if (start) await runScript(start, 0, null, 'départ');
-  G.black = false;
+  else G.scr = 0;
 }
 
 async function ensureSheets(m) {
@@ -173,7 +174,7 @@ async function loadMap(idx, x, y) {
   $('mapSel').value = idx;
   x = Math.min(Math.max(0, x), m.w - 1); y = Math.min(Math.max(0, y), m.h - 1);
   for (const a of G.party) { a.x = a.tx = x; a.y = a.ty = y; a.dir = -1; a.sub = 0; }
-  G.trail = [];
+  G.hist.fill(-1);                     // 0x41F3AC
   cameraReset();
   G.actors = [];
   for (let i = 0; i < m.events.length; i++) {
@@ -435,18 +436,11 @@ function readInput() {                 // 0x41FFEB : ordre haut, gauche, bas, dr
   }
   G.tapped.clear();
 }
-function followParty(oldX, oldY) {     // compagnons ❓ : chacun reprend la case du précédent
-  G.trail.unshift([oldX, oldY]);
-  G.trail.length = Math.max(0, G.party.length - 1);
-  for (let i = 1; i < G.party.length; i++) {
-    const f = G.party[i], [px, py] = G.trail[i - 1] || [f.x, f.y];
-    if (f.dir !== -1 || (px === f.x && py === f.y)) continue;
-    for (let d = 0; d < 4; d++) {
-      let nx = f.x + DX[d], ny = f.y + DY[d];
-      if (G.wrap) { nx = wrapX(nx); ny = wrapY(ny); }
-      if (nx === px && ny === py) { tryDir(f, d); f.speed = G.hero.speed; break; }
-    }
-  }
+// Compagnons (0x420F03, 0x420F2D) : à chaque pas du héros, sa direction entre dans un historique de 8 ;
+// le membre n° i rejoue la direction prise par le héros i pas plus tôt (sans test de passage).
+function followParty(dir) {
+  G.hist.copyWithin(1, 0, 7); G.hist[0] = dir;
+  for (let i = G.party.length - 1; i >= 1; i--) tryDir(G.party[i], G.hist[i]);
 }
 // +0x14 : l'événement a été dessiné (case de -1..20 × -1..15 à l'écran, 0x41D1D3) ; seuls ceux-là démarrent seuls
 function onScreen(a) {
@@ -471,7 +465,8 @@ function tick() {                      // un top du moteur (0x420175 et suivante
     const ox = h.x, oy = h.y, wasIdle = h.sub === 0;
     const t = step(h);
     if (t) touch(t);
-    if (wasIdle && h.sub === 1 && h.dir >= 0 && h.dir <= 3) { cameraStep('début'); followParty(ox, oy); }
+    if (wasIdle && h.sub === 1 && h.dir >= 0 && h.dir <= 3) cameraStep('début');
+    if (h.sub === 1) followParty(h.dir);   // 0x420200 : un pas (ou une attente) vient de commencer
     if (h.x !== ox || h.y !== oy) { cameraStep('fin'); arrived = true; }
     for (let i = 1; i < G.party.length; i++) step(G.party[i]);
   }
@@ -488,10 +483,10 @@ function frame(now) {
   const T = +$('tick').value;
   G.acc += Math.min(now - G.last, 250); G.last = now;
   if (G.wait && G.wait.until !== undefined && now >= G.wait.until) endWait();
-  if (G.wait || G.over) G.acc = 0;     // message, choix ou attente : le moteur est arrêté (boucle 0x428135)
+  if (G.wait || G.over || G.trans) G.acc = 0;     // message, choix ou attente : le moteur est arrêté (boucle 0x428135)
   readInput();
   if (G.loading) G.acc = 0;
-  while (G.acc >= T && !G.wait) { G.acc -= T; tick(); }
+  while (G.acc >= T && !G.wait && !G.trans) { G.acc -= T; tick(); }
   render();
   showInfo();
 }
@@ -521,6 +516,7 @@ async function runScript(data, page, ev, name) {
     }
   } catch (e) { console.error(e); log('<b>Erreur dans le script</b>', String(e && e.stack || e)); }
   closeMessage();
+  if (!G.over) await revealMap();      // 0x42FF1D → 0x41F4CD
   // 0x42FEB1 : un événement automatique ne rejoue pas avant un changement de page ; les autres attendent 10 tops
   if (run.ev) run.ev.cooldown = run.ev.data.pages[run.ev.page].trigger === 2 ? -1 : 10;
   G.script = null;
@@ -546,6 +542,7 @@ async function execCommand(c, run, next) {
     case 4: unsupported(c, `combat (groupes ${c.p1}–${c.p2 || c.p1})`); return 0;
     case 5:                                                   // téléportation (0x41F179)
       closeMessage();
+      if (G.scr !== 3 && G.scr !== -1) { await transition(G.sysTrans[0], true); G.scr = 3; G.picture = null; }   // 0x41F208
       await loadMap(c.p1, c.p2, c.p3);
       run.ev = null;                                          // 0x42FE26 : l'événement n'existe plus sur la nouvelle carte
       return 0;
@@ -570,8 +567,13 @@ async function execCommand(c, run, next) {
     case 28: unsupported(c, 'magasin'); return 0;
     case 30:                                                  // fin de la partie (0x432EE7) : retour au titre
       closeMessage(); G.over = true; log('<b>Fin de la partie</b>'); return 0;
-    case 31:                                                  // retour à la carte après une image (0x431455) ; transitions ❓
-      closeMessage(); G.picture = null; return 0;
+    case 31:                                                  // retour à la carte après une image (0x431455)
+      closeMessage();
+      if (G.scr === -1) return 0;
+      if (G.scr === -2) { await transition(c.p1, true); G.picture = null; return 0; }
+      if (G.scr === 1) { const before = screenShot(); G.picture = null; G.scr = 0; await transition(c.p1, false, before); return 0; }
+      if (G.scr === 2) { await transition(c.p1, true); G.picture = null; G.scr = 3; await revealMap(); return 0; }
+      await transition(c.p1, true); G.picture = null; G.scr = 3; return 0;
     case 33: case 35: {                                       // trajet imposé au héros (33) ou à l'événement (35)
       closeMessage();
       const a = c.op === 33 ? h : ev;
@@ -597,7 +599,7 @@ async function execCommand(c, run, next) {
     }
     case 42: if (ev) ev.graphic = c.p2 < 0x100 ? c.p2 & 63 : c.p2; return 0;   // apparence de l'événement
     case 44: if (ev) ev.move = c.p1; return 0;                // type de déplacement de l'événement
-    case 50: G.sysMusic[c.p1] = c.p2; return 0;               // musique système
+    case 50: G.sysTrans[c.p1] = c.p2; return 0;               // transition système (0 carte, 1 et 2 combat)
     case 51:                                                  // apparence d'origine de l'équipe
       for (const a of G.party) if (a.charIndex !== undefined) a.graphic = G.rpg.characters[a.charIndex].graphic;
       return 0;
@@ -684,9 +686,138 @@ async function cmdPicture(c, run) {
       else { w = Math.floor(w * 480 / h); h = 480; y = 0; x = placeOnScreen(col, w, SCREEN_W); }
     } else { x = 0; y = 0; w = SCREEN_W; h = SCREEN_H; }
   } else { x = placeOnScreen(col, w, SCREEN_W); y = placeOnScreen(row, h, SCREEN_H); }
+  const before = screenShot();
   G.picture = { img: (fl & 2) ? RPG95.keyTransparent(img, true) : img, x, y, w, h, black: !!(fl & 4) };   // bit 2 : écran noir dessous
+  if (fl & 4) { if (G.scr > 0) G.scr = 2; } else if (G.scr === 0) G.scr = 1;
+  if (G.scr === -1) G.scr = -2;        // 0x4313BC
+  await transition(c.p2 >> 16, false, before);   // 0x4313A1 : l'image apparaît avec l'effet p2 >> 16
+  if (fl & 8) await waitTenths(0);     // bit 3 : attendre la touche
 }
 
+// ---------- Transitions d'écran (0x4177D9, 0x418050) ----------
+// 0 instantané, 1 blocs au hasard, 2 blocs vers le bas, 3 blocs vers le haut, 4 blocs par motif, 5 store horizontal,
+// 6 store vertical, 7 rayures horizontales, 8 et 9 rayures verticales, 10 grand tourbillon, 11 petits tourbillons,
+// 12 carré qui s'ouvre, 13 mosaïque, 14 fondu (noms de l'éditeur). Les délais de l'exe sont des attentes actives sur
+// GetTickCount (0x41C70E) : elles durent un nombre entier de pas d'horloge, d'où le lien avec le réglage « Top d'horloge ».
+function clockStep() { const v = +$('tick').value; return v === 21 ? 1 : v === 55 ? 55 : 15.625; }
+function busyWait(ms) {
+  if (ms < 0) return new Promise(r => setTimeout(r, ms === -1 ? 16 : 4));   // effets sans attente dans l'exe : cadence ❓
+  const r = clockStep(), t = r <= 1 ? ms : (Math.ceil(ms / r) - 0.5) * r;
+  return new Promise(res => setTimeout(res, t));
+}
+function newCanvas(w = SCREEN_W, h = SCREEN_H) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+function screenShot() { const c = newCanvas(); render(); c.getContext('2d').drawImage(cv, 0, 0); return c; }
+// from : ce qui était à l'écran avant le changement (pris par l'appelant si l'état a déjà changé)
+async function transition(effect, toBlack, from = screenShot()) {
+  const to = newCanvas();
+  if (!toBlack) {                                                // la nouvelle image (sans fenêtre de message)
+    const m = G.msg; G.msg = null; render(); G.msg = m;
+    to.getContext('2d').drawImage(cv, 0, 0);
+  } else { const t = to.getContext('2d'); t.fillStyle = '#000'; t.fillRect(0, 0, SCREEN_W, SCREEN_H); }
+  const scr = newCanvas(), sx = scr.getContext('2d');
+  sx.imageSmoothingEnabled = false; sx.drawImage(from, 0, 0);
+  G.trans = { scr };
+  for (const wait of effectSteps(effect, from, to, sx)) await busyWait(wait);
+  G.trans = null;
+}
+function* spiral(cx, cy, limit) {      // 0x418C48 : centre, puis à droite, en bas, à gauche, en haut, en allongeant
+  yield [cx, cy];
+  let dir = 1;
+  for (let k = 2; (k >> 1) !== limit; k++) {
+    for (let j = 0; j < (k >> 1); j++) {
+      cx += dir === 1 ? 1 : dir === 3 ? -1 : 0; cy += dir === 0 ? -1 : dir === 2 ? 1 : 0;
+      yield [cx, cy];
+    }
+    dir = (dir + 1) & 3;
+  }
+}
+function* effectSteps(n, from, to, sx) {
+  const W = SCREEN_W, H = SCREEN_H, rnd = k => Math.floor(Math.random() * k);
+  const blit = (x, y, w, h) => {
+    if (x < 0) { w += x; x = 0; } if (y < 0) { h += y; y = 0; }
+    w = Math.min(w, W - x); h = Math.min(h, H - y);
+    if (w > 0 && h > 0) sx.drawImage(to, x, y, w, h, x, y, w, h);
+  };
+  switch (n) {
+    case 1: case 2: case 3: {          // blocs de 8 px ; 1 ordre au hasard, 2 et 3 mélange local (de haut en bas / de bas en haut)
+      const B = 8, cols = W / B, N = cols * (H / B), ord = [];
+      for (let i = 0; i < N; i++) ord.push(n === 3 ? N - 1 - i : i);
+      for (let i = 0; i < N; i++) { const j = n === 1 ? rnd(N) : Math.min(i + rnd(cols * 8), N - 1); [ord[i], ord[j]] = [ord[j], ord[i]]; }
+      for (let i = 0; i < N; i++) { const k = ord[i]; blit((k % cols) * B, Math.floor(k / cols) * B, B, B); if (i % 240 === 239) yield -1; }
+      break;
+    }
+    case 4: {                          // 64 étapes : dans chaque carré de 64 px, un bloc de 8 px d'un ordre tiré au hasard
+      const perm = Array.from({ length: 64 }, (_, i) => i);
+      for (let i = 0; i < 64; i++) { const j = rnd(64); [perm[i], perm[j]] = [perm[j], perm[i]]; }
+      for (const p of perm) {
+        for (let cy = 0; cy <= (H / 8) >> 3; cy++) for (let cx = 0; cx <= (W / 8) >> 3; cx++) blit((cx * 8 + (p & 7)) * 8, (cy * 8 + (p >> 3)) * 8, 8, 8);
+        yield 5;
+      }
+      break;
+    }
+    case 5: case 6:                    // stores : 16 étapes d'une ligne de pixels par bande de 16
+      for (let s = 0; s < 16; s++) {
+        for (let b = 0; b * 16 + s < (n === 5 ? H : W); b++) n === 5 ? blit(0, b * 16 + s, W, 1) : blit(b * 16 + s, 0, 1, H);
+        yield 60;
+      }
+      break;
+    case 7:                            // rayures de 8 px, une sur deux, depuis le haut et depuis le bas à la fois
+      for (let e = 0; e < H / 8; e += 2) { blit(0, e * 8, W, 8); blit(0, H - e * 8 - 8, W, 8); yield 30; }
+      break;
+    case 8: case 9: {                  // colonnes de 8 px : les paires de gauche à droite, puis les impaires (9 : de droite à gauche)
+      const C = W / 8;
+      for (let e = 0; e < C; e += 2) { blit(e * 8, 0, 8, H); yield 10; }
+      if (n === 8) for (let e = 1; e < C; e += 2) { blit(e * 8, 0, 8, H); yield 10; }
+      else { let e = 1; while (e + 2 < C) e += 2; for (; e >= 0; e -= 2) { blit(e * 8, 0, 8, H); yield 10; } }
+      break;
+    }
+    case 10: {                         // grand tourbillon : 10 × 10 cases depuis le centre
+      const cw = W / 10, ch = H / 10;
+      for (const [x, y] of spiral(4, 4, 11)) { if (x >= 0 && y >= 0) { blit(x * cw, y * ch, cw, ch); yield 3; } }
+      break;
+    }
+    case 11: {                         // petits tourbillons dans chaque carré de 64 px (sans attente dans l'exe ; cadence ❓)
+      for (const [x, y] of spiral(3, 3, 9)) {
+        if (x < 0 || y < 0 || x > 7 || y > 7) continue;
+        for (let cy = 0; cy <= H / 64; cy++) for (let cx = 0; cx <= W / 64; cx++) blit(cx * 64 + x * 8, cy * 64 + y * 8, 8, 8);
+        yield -2;
+      }
+      break;
+    }
+    case 12:                           // un rectangle s'ouvre depuis le centre en 16 étapes
+      for (let i = 1; i <= 16; i++) { const hw = i * W / 32, hh = i * H / 32; blit(W / 2 - hw, H / 2 - hh, hw * 2, hh * 2); yield 40; }
+      break;
+    case 13: {                         // mosaïque : la nouvelle image réduite puis agrandie, ×1,5 à chaque étape
+      let h = 8, w = Math.floor(8 * (W / 2) / (H / 2));
+      const tmp = newCanvas(W, H), tx = tmp.getContext('2d');
+      tx.imageSmoothingEnabled = false;
+      while (w <= W / 2 && h <= H / 2) {
+        tx.clearRect(0, 0, W, H); tx.drawImage(to, 0, 0, W, H, 0, 0, w, h);
+        sx.drawImage(tmp, 0, 0, w, h, 0, 0, W, H);
+        w = (w * 3) >> 1; h = (h * 3) >> 1;
+        yield 2;
+      }
+      sx.drawImage(to, 0, 0);
+      break;
+    }
+    case 14: {                         // fondu de la palette : vers le noir en 5 étapes, puis vers la nouvelle en 8 (doublées en 256 couleurs, 30 ms chacune ❓)
+      const step = (img, a) => { sx.drawImage(img, 0, 0); sx.fillStyle = `rgba(0,0,0,${a})`; sx.fillRect(0, 0, W, H); };
+      for (let k = 1; k < 10; k++) { step(from, k / 10); yield 30; }
+      step(from, 1);
+      for (let k = 1; k < 16; k++) { step(to, 1 - k / 16); yield 30; }
+      sx.drawImage(to, 0, 0);
+      break;
+    }
+    default: sx.drawImage(to, 0, 0);
+  }
+  sx.drawImage(to, 0, 0);
+}
+async function revealMap() {           // 0x41F4CD : la carte réapparaît avec la transition « carte » du projet
+  if (G.scr === 0) return;
+  const before = screenShot();
+  G.picture = null; G.scr = 0;
+  await transition(G.sysTrans[0], false, before);
+}
 // ---------- Dessin des fenêtres ----------
 // Deux styles, selon l'option du projet (0x46A24C) : fond noir transparent bordé de blanc, texte blanc ombré ;
 // ou fenêtre grise en relief à la Windows 95, texte noir. Comparé aux captures du jeu original ;
@@ -802,7 +933,9 @@ function render() {
   const m = G.map, [cx, cy] = camera();
   ctx.imageSmoothingEnabled = false;
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
-  if (G.black || (G.picture && G.picture.black)) { renderOverlay(); return; }
+  if (G.trans) { ctx.drawImage(G.trans.scr, 0, 0); return; }
+  // écran noir (début, carte pas encore révélée) ou image sur fond noir
+  if (G.scr < 0 || G.scr >= 2 || (G.picture && G.picture.black)) { renderOverlay(); return; }
   const x0 = Math.floor(cx / 32), y0 = Math.floor(cy / 32), ox = cx - x0 * 32, oy = cy - y0 * 32;
   for (let j = 0; j <= 15; j++) for (let i = 0; i <= 20; i++) {
     let x = x0 + i, y = y0 + j;
@@ -884,9 +1017,10 @@ cv.addEventListener('click', e => {
   if (G.wrap) { x = wrapX(x); y = wrapY(y); }
   if (x < 0 || y < 0 || x >= G.map.w || y >= G.map.h) return;
   for (const a of G.party) { a.x = a.tx = x; a.y = a.ty = y; a.dir = -1; a.sub = 0; }
+  G.hist.fill(-1);
   cameraReset();
 });
-$('mapSel').addEventListener('change', e => { loadMap(+e.target.value, G.hero.x, G.hero.y).then(() => cv.focus()); });
+$('mapSel').addEventListener('change', e => { G.picture = null; G.scr = 0; loadMap(+e.target.value, G.hero.x, G.hero.y).then(() => cv.focus()); });
 $('dir').addEventListener('change', e => { if (e.target.files.length) openFolder(e.target.files); });
 $('view').addEventListener('dragover', e => e.preventDefault());
 $('view').addEventListener('drop', async e => { e.preventDefault(); const f = await RPG95.filesFromDrop(e); if (f.length) openFolder(f); });

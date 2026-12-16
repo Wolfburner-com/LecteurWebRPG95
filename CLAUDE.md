@@ -35,8 +35,8 @@ Langue du projet, des commentaires et de l'interface : **français**.
   - [x] événements : choix de la page selon les conditions, plans, animation, déplacements automatiques, trajets, contact
   - [x] interpréteur de scripts : messages, choix, interrupteurs, téléportations, objets et or, images, attentes, trajets imposés
   - [x] touche d'action et arrivée sur une case (0x421279)
-  - [ ] aspect exact des fenêtres (police, couleurs) et transitions d'écran : à comparer avec le jeu original
-  - [ ] compagnons : à retrouver dans l'exe (hypothèse marquée ❓)
+  - [x] fenêtres transparentes ou Windows 95 (option du projet), transitions d'écran, compagnons
+  - [ ] effets d'écran de la commande 29 (flash, tremblement, palette)
 - [ ] Étape 3 : menus, inventaire, sauvegarde
 - [ ] Étape 4 : combats (formules exactes reprises de l'exe)
 - [ ] Étape 5 : musique MIDI (synthé intégré) et bruitages WAV

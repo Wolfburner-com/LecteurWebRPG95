@@ -38,3 +38,6 @@ captures/
 
 # Banque d instruments servie avec le lecteur (GeneralUser GS, 32 Mo) : copiée sur le site, pas dans le dépôt
 sons/*.sf2
+
+# Dossier à publier, généré par tools/publier.py
+publication/

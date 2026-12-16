@@ -9,7 +9,7 @@ Langue du projet, des commentaires et de l'interface : **français**.
 - Jeu de test : `C:\RPG95\Wolf\`, le jeu « Wolf » de l'utilisateur (Wolf.RPG, 727 eveNNNNN.dat, mchip*.bmp, chara.bmp, .ATR, .mid, .wav).
 - Exécutable de référence : `C:\RPG95\Wolf\Wolfdemo2.exe`, identique à `game_engl_123.exe` sauf quelques textes. C'est lui qu'on désassemble pour vérifier chaque comportement.
 - Installation : `C:\RPG95\` (éditeur, données par défaut dans DAT, BMP, SYS\BGM, SYS\SE).
-- Les ressources graphiques et sonores d'ASCII ne doivent jamais être publiées : le lecteur lit les fichiers de l'utilisateur en local.
+- Les ressources graphiques et sonores d'ASCII ne vont jamais dans le dépôt git : le lecteur lit les fichiers de l'utilisateur en local. Pour la mise en ligne de son jeu (`tools/publier.py`), l'utilisateur a choisi de tout publier, sons d'ASCII et écrans de démarrage compris : c'est sa décision, sous sa responsabilité.
 
 ## Contenu du dépôt
 - `rpg95.js` : lecture des fichiers (.RPG, eve*.dat, images), commune au visualiseur et au lecteur. Chargé par `<script src>`, pas de module ES (pour que ça marche en `file://`).
@@ -22,6 +22,8 @@ Langue du projet, des commentaires et de l'interface : **français**.
 - `tools/rpgparse.py` : lecteur Python de référence (.RPG + eve*.dat). Pratique pour explorer les données.
 - `tools/desasm.py` : désassembleur (Capstone + pefile, à lancer avec `py -3.13 -P`), qui remplace objdump, absent de cette machine.
 - `tools/serveur_test.py` : petit serveur local (projet sur `/app/`, jeu sur `/jeu/`) pour tester le lecteur dans le navigateur intégré. Dans la page, on crée les `File` à partir de `/jeu/liste.json` puis on appelle `openFolder(files)`. Configuration `test-wolf` dans `.claude/launch.json` (non versionné).
+- `tools/publier.py` : génère sur demande le dossier `publication/` (hors dépôt) à mettre en ligne : `game.html` (copie de `lecteur.html` avec `window.PUBLICATION`, qui n'affiche que l'écran du jeu), les .js, `parametres.json` (réglages hors jeu, gardé d'une génération à l'autre), le logo `ressources/logo.jpg` (Wolfburner Software, montré avant les écrans ASCII, attend un clic pour autoriser le son), les écrans de démarrage extraits de l'exe, `sons/banque.sf2` et les fichiers du jeu sans l'exe ni les sauvegardes. `lecteur.html` reste le seul fichier de travail : le mode publication y est écrit une fois.
+- `tools/textes.py` : extraction et correction des textes affichés des événements (`extraire`, `appliquer` avec sauvegarde des originaux).
 - `tools/blast.py`, `tools/is3x.py` : décompression des archives InstallShield 3 (installeur).
 
 ## Méthode

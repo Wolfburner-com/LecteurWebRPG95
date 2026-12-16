@@ -27,6 +27,10 @@
   #log .e b { color:var(--acc); }
   #log pre { white-space:pre-wrap; color:var(--dim); margin:3px 0 0; font:inherit; }
   .aide { color:var(--dim); font-size:12px; }
+  /* Mode publication (game.html, généré par tools/publier.py) : seulement l'écran du jeu */
+  body.pub header, body.pub #side { display:none; }
+  body.pub #app { grid-template-columns:1fr; grid-template-rows:1fr; }
+  body.pub #view, body.pub #drop { background:#000; }
 </style>
 </head>
 <body>
@@ -96,6 +100,7 @@ const buf = document.createElement('canvas'); buf.width = 640; buf.height = 480;
 const ctx = buf.getContext('2d', { willReadFrequently: true });
 let ui = dctx;                         // contexte des fenêtres
 let G = null;                        // partie en cours
+let PUB = null;                      // mode publication : paramètres lus dans parametres.json (sinon null)
 
 function newActor() {               // constructeur 0x41C72C
   return {
@@ -173,7 +178,7 @@ async function openFolder(list, splash = true) {
   $('log').innerHTML = '';
   G.fileList = list;
   cv.focus();
-  if (splash) await splashScreens();
+  if (splash) { if (PUB && PUB.logo) await logoScreen(); await splashScreens(); }
   await titleScreen();
 }
 
@@ -1295,11 +1300,19 @@ function renderOverlay() {
   // couleurs (vérifié par l'utilisateur : textes turquoise de l'intro de Wolf) ; en 256 couleurs elles prendraient
   // les entrées les plus proches ❓.
   applyPalette();
-  if (G.picture) ctx.drawImage(G.picture.img, G.picture.x, G.picture.y, G.picture.w, G.picture.h);
+  const p = G.picture;
+  if (!p) return;
+  if (p.alpha !== undefined) ctx.globalAlpha = p.alpha;
+  if (p.bg) { ctx.fillStyle = p.bg; ctx.fillRect(0, 0, SCREEN_W, SCREEN_H); }
+  ctx.drawImage(p.img, p.x, p.y, p.w, p.h);
+  ctx.globalAlpha = 1;
 }
 function drawUI() {
   ctx.font = FONT;                    // mesures du texte en pixels du jeu
   ui.font = FONT; ui.textBaseline = 'top';
+  if (G.picture && G.picture.prompt && performance.now() % 1400 < 1000) {   // invitation de l'écran du logo, clignotante
+    ui.fillStyle = '#d8ecff'; ui.textAlign = 'center'; ui.fillText(G.picture.prompt, SCREEN_W / 2, SCREEN_H - 36); ui.textAlign = 'left';
+  }
   for (const w of G.wins) drawMenuWin(w);
   if (G.msg) {
     const m = G.msg;
@@ -1794,6 +1807,8 @@ async function splashScreens() {
     const m = RPG95.exeBitmaps(await f.arrayBuffer());
     if (m.has(1) && m.has(2)) { pics = [m.get(1), m.get(2)]; break; }
   }
+  if (!pics && PUB && PUB.demarrage.length >= 2)   // publication : l'exe n'est pas publié, ses bitmaps en ont été extraites
+    try { pics = await Promise.all(PUB.demarrage.map(async u => (await fetch(u)).blob())); } catch (e) {}
   if (!pics) return;
   for (let k = 0; k < 2; k++) {
     let img;
@@ -1805,6 +1820,28 @@ async function splashScreens() {
     if (k === 0) await transition(14, true);   // 0x41F9B7 : palette vers le noir
   }
   G.picture = null; G.scr = -1;                // 0x41FA50 : écran effacé
+}
+
+// Ajout du lecteur (mode publication) : logo de l'auteur avant les écrans ASCII et RPG Maker, en fondu, sur la
+// couleur de son coin. Il attend un clic ou une touche, ce qui autorise aussi le son (règle des navigateurs).
+async function logoScreen() {
+  let img;
+  try { img = await RPG95.loadImage(await (await fetch(PUB.logo.image)).blob()); } catch (e) { return; }
+  const k = Math.min((SCREEN_H - 60) / img.height, SCREEN_W / img.width), w = Math.round(img.width * k), h = Math.round(img.height * k);
+  const c = document.createElement('canvas'); c.width = c.height = 1;
+  const cx = c.getContext('2d'); cx.drawImage(img, 0, 0, 1, 1, 0, 0, 1, 1);
+  const [r, g, b] = cx.getImageData(0, 0, 1, 1).data;
+  G.picture = { img, x: (SCREEN_W - w) >> 1, y: 12, w, h, black: true, bg: `rgb(${r},${g},${b})`, alpha: 0 };
+  G.scr = -2;
+  const fade = async (a, b) => { for (let i = 1; i <= 10; i++) { G.picture.alpha = a + (b - a) * i / 10; await waitFor({ until: performance.now() + 50 }); } };
+  await fade(0, 1);
+  G.picture.alpha = 1;
+  G.picture.prompt = TX('Click or press a key to play', 'Cliquez ou appuyez sur une touche pour jouer');
+  await waitFor({});
+  G.picture.prompt = null;
+  await waitFor({ until: performance.now() + (PUB.logo.duree || 0) * 1000 });
+  await fade(1, 0);
+  G.picture = null; G.scr = -1;
 }
 
 // Écran d'accueil (0x41FA96) : title.bmp du dossier du jeu, centré, avec sa propre palette (0x434A5C(2)) ;
@@ -2132,7 +2169,8 @@ function renderGame() {
   renderOverlay();
 }
 function fitCanvas() {
-  const v = $('view'), z = Math.max(1, Math.floor(Math.min(v.clientWidth / SCREEN_W, v.clientHeight / SCREEN_H) * 2) / 2);
+  const v = $('view'), z0 = Math.min(v.clientWidth / SCREEN_W, v.clientHeight / SCREEN_H);
+  const z = PUB ? Math.max(0.25, z0) : Math.max(1, Math.floor(z0 * 2) / 2);   // publication : toute la fenêtre, au format 4:3
   cv.style.width = SCREEN_W * z + 'px'; cv.style.height = SCREEN_H * z + 'px';
   const k = z * (window.devicePixelRatio || 1), w = Math.round(SCREEN_W * k);   // pixels réels de l'écran
   if (cv.width !== w) { cv.width = w; cv.height = Math.round(SCREEN_H * k); if (G && G.map) render(); }
@@ -2167,6 +2205,7 @@ window.addEventListener('keydown', e => {
   if (!G) return;
   if (e.code in KEYS || e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Escape') e.preventDefault();
   if (e.target.tagName === 'SELECT') return;
+  if (PUB && e.code === 'KeyF' && !e.repeat) { toggleFullscreen(); return; }
   if (!G.menuOpen) G.keys.add(e.code);     // les flèches du menu ne font pas marcher le héros
   // appui si bref qu'il commence et finit entre deux lectures du clavier : on le garde jusqu'à la prochaine
   if (e.code in KEYS && !e.repeat) G.tapped.add(e.code);
@@ -2283,7 +2322,7 @@ $('bankFile').addEventListener('change', async e => {
   } catch (err) { alert(err.message); }
   cv.focus();
 });
-initBank();
+if (!window.PUBLICATION) initBank();
 // Option « Textes en français » : gardée d'une visite à l'autre
 $('fr').checked = localStorage.getItem('rpg95-fr') !== '0';
 $('fr').addEventListener('change', () => { localStorage.setItem('rpg95-fr', $('fr').checked ? '1' : '0'); cv.focus(); });
@@ -2294,6 +2333,42 @@ window.addEventListener('resize', fitCanvas);
 document.addEventListener('fullscreenchange', () => { fitCanvas(); cv.focus(); });
 fitCanvas();
 requestAnimationFrame(frame);
+
+// ---------- Mode publication (game.html) ----------
+// tools/publier.py copie ce fichier en game.html et y définit window.PUBLICATION (chemin de parametres.json) :
+// seulement l'écran du jeu, réglages hors jeu lus dans ce fichier, jeu chargé depuis le site (liste jeu/liste.json).
+// F : plein écran (Échap y reste la touche du menu, grâce au verrouillage du clavier de Chrome et Edge).
+async function toggleFullscreen() {
+  if (document.fullscreenElement) { if (navigator.keyboard) navigator.keyboard.unlock(); await document.exitFullscreen(); return; }
+  try { await document.documentElement.requestFullscreen(); if (navigator.keyboard) await navigator.keyboard.lock(['Escape']); } catch (e) {}
+}
+async function startPublication() {
+  document.body.classList.add('pub');
+  const msg = t => { $('drop').innerHTML = '<div>' + escapeHtml(t) + '</div>'; };
+  msg('Chargement…');
+  PUB = Object.assign({ textesFrancais: true, couleurs256: true, topHorloge: 31.25, volume: 80, banque: 'sons/banque.sf2',
+    jeu: 'jeu/', logo: null, demarrage: [] }, await (await fetch(window.PUBLICATION)).json());
+  if (PUB.titre) document.title = PUB.titre;
+  $('fr').checked = !!PUB.textesFrancais; $('pal256').checked = !!PUB.couleurs256; $('clickTp').checked = false;
+  const t = String(PUB.topHorloge);
+  if (![...$('tick').options].some(o => o.value === t)) $('tick').add(new Option(t + ' ms', t));
+  $('tick').value = t;
+  $('volume').value = PUB.volume; SON.setVolume(PUB.volume / 100);
+  fitCanvas();
+  const bank = PUB.banque ? SON.useDefaultBank(PUB.banque).catch(() => SON.setBank(null)) : SON.setBank(null);
+  const noms = await (await fetch(PUB.jeu + 'liste.json')).json();
+  let n = 0;
+  const files = await Promise.all(noms.map(async nom => {
+    const r = await fetch(PUB.jeu + encodeURIComponent(nom));
+    if (!r.ok) throw new Error(nom + ' : ' + r.status);
+    const f = new File([await r.blob()], nom);
+    msg(`Chargement… ${Math.round(++n * 100 / noms.length)} %`);
+    return f;
+  }));
+  await bank;
+  await openFolder(files);
+}
+if (window.PUBLICATION) startPublication().catch(e => { $('drop').innerHTML = '<div>Impossible de charger le jeu : ' + escapeHtml(e.message) + '</div>'; console.error(e); });
 </script>
 </body>
 </html>

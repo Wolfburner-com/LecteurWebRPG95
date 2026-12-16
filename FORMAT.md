@@ -189,7 +189,7 @@ Après l'en-tête (offset 0x88), dans l'ordre ✅ (les 727 fichiers de Wolf se l
 | 30 | fin de la partie (0x432EE7) : musique arrêtée (0x42F860), palette vers le noir (0x432042(5)), jeu + 0xB86E, + 0x86, + 0x8A := 1, comme « Exit » du menu System (0x427687) : la boucle de jeu se termine (transition 0 vers le noir, message 0x404 à la fenêtre). Le lecteur revient alors à l'écran d'accueil ✅ |
 | 31 | retour à la carte après une image, transition n° p1 (0x431455), voir « Écran » |
 | 33, 35 | trajet n° p1 (chaînes de fin de fichier) imposé au héros (33) ou à l'événement (35) ; les codes de visibilité en tête sont appliqués tout de suite (0x41D1F2) |
-| 46 | mot +0x3EE := p1 ⬜ rôle |
+| 46 | mot +0x3EE := p1 (0x4324BC) ✅ : 1 interdit la téléportation magique ; le menu (0x433682) affiche alors STRINGS[96] « Tu ne puet utiliser cet objet ici. », comme à bord d'un véhicule ; sans champ mémorisé : STRINGS[97] « Il n'y a nul part où aller. ». Seul usage de +0x3EE dans l'exe ; Wolf ne s'en sert pas |
 | 36, 37, 38, 39 | blocage 0x46DC2C := 2, 3 (et 0x461D8C := n° de l'événement, jamais relu), 1, 0. 2 et 3 : le joueur ne peut ni marcher (0x41FFF8), ni agir (0x41FE7C), ni cliquer (0x42F2FD), même entre deux scripts ✅ ; 1 (aussi à la montée dans un véhicule, 0x432560, 0x420D0A) : seuls les acteurs au drapeau +0x72 bougent et s'animent (0x420929, 0x42E69D) ⬜ ; 0 au début d'une partie (0x41F92A) et à la descente d'un véhicule ; gardé dans les sauvegardes. Wolf : 36 au début d'une scène, 39 à la fin ✅ |
 | 40 | apparence de l'équipe : p2 (< 0x100 : personnage p2 & 63 ; sinon tuile) |
 | 41, 43 | lenteur de l'équipe (41) ou de l'événement (43) : tirage ajouté (p3 bit 0) ou affecté, bornée à 1..20 |

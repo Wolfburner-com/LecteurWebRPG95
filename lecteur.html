@@ -688,7 +688,7 @@ async function execCommand(c, run, next) {
       else if (k < 0 && z.length < 100 && G.rpg.maps.some(m => m.idx === c.p1 && m.type === 2)) z.push(c.p1);
       return 0;
     }
-    case 46: G.flags.w3ee = s16(c.p1); return 0;              // jeu + 0x3EE : rôle à trouver ❓
+    case 46: G.flags.w3ee = s16(c.p1); return 0;              // jeu + 0x3EE : 1 interdit la téléportation magique (0x4336B6)
     case 36: case 37: case 38: case 39:                       // blocage du joueur, voir playerLocked (0x432E95…)
       G.flags.mode = { 36: 2, 37: 3, 38: 1, 39: 0 }[c.op]; return 0;
     case 47:                                                  // monter dans le véhicule de l'événement (0x43250A)
@@ -1542,7 +1542,8 @@ async function useItem(id, ch) {
   if (type >= 18) {                                           // parchemin : lance la magie n° type − 18 (0x4285B4)
     const m = G.magic[type - 18];
     if (!m || m.a <= 10 || (m.a >= 17 && m.a <= 19)) await flash(STR(64));   // magie d'attaque : rien hors combat
-    else await castMagic(ch || partyChars()[0], type - 18, m.a === 20 ? await pickZone() : ch, true);
+    else if (m.a === 20) { const z = await pickZone(); if (z >= 0) await castMagic(ch || partyChars()[0], type - 18, z, true); }
+    else await castMagic(ch || partyChars()[0], type - 18, ch, true);
     return;
   }
   await itemEffect(it, ch);
@@ -1708,9 +1709,13 @@ async function zoneJump(z) {
     await revealMap();
   } finally { G.sysTrans[0] = keep; }
 }
-// Liste des champs magiques mémorisés, 10 par page (0x42713E) ; renvoie le n° de la zone choisie, ou 0
+// Liste des champs magiques mémorisés, 10 par page (0x433682 → 0x42713E) ; renvoie le n° de la zone choisie, ou -1.
+// Refus (fenêtre 0x425120) : téléportation interdite par la commande 46 (jeu + 0x3EE = 1) ou à bord d'un véhicule
+// → STRINGS[96] ; aucun champ mémorisé → STRINGS[97]
 async function pickZone() {
   const zones = G.flags.zones || [];
+  if (G.flags.w3ee === 1 || G.aboard) { await notice(STR(96)); return -1; }
+  if (!zones.length) { await notice(STR(97)); return -1; }
   const w = menuWin({ x: 180, y: 130, w: 240, rows: 10, paged: true, items: zones.map(i => [(G.rpg.maps.find(m => m.idx === i) || {}).name || '']) });
   const k = await pick(w);
   closeWin(w);

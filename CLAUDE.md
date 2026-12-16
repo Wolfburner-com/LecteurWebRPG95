@@ -43,7 +43,7 @@ Langue du projet, des commentaires et de l'interface : **français**.
   - [x] magasins (28), changement d'équipe (23), soins (24)
   - [x] blocage du joueur pendant les scènes (commandes 36 à 39)
   - [x] véhicules (commandes 47, 48) : montée, conduite, descente, téléportation à bord
-  - [ ] commande 46 (rôle inconnu)
+  - [x] commande 46 : interdire la téléportation magique
 - [x] Étape 3 : menus, inventaire, sauvegarde
   - [x] menu Échap : Objets (effets hors combat), Équipement, Status, Ordre, liste des magies, System
   - [x] écran d'accueil Nouveau / Charger, sauvegarde et chargement (format du lecteur)

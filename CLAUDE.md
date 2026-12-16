@@ -42,7 +42,7 @@ Langue du projet, des commentaires et de l'interface : **français**.
   - [x] écran d'accueil Nouveau / Charger, sauvegarde et chargement (format du lecteur)
   - [ ] lire les .sav du jeu original
   - [x] magies hors combat (soins, états, réveil) et parchemins
-  - [ ] téléportation et fuite (champs magiques mémorisés), objets de type 9
+  - [x] téléportation et fuite (champs magiques, commandes 34 et 45), objets de type 9
 - [ ] Étape 4 : combats (formules exactes reprises de l'exe)
 - [ ] Étape 5 : musique MIDI (synthé intégré) et bruitages WAV
 

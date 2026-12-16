@@ -49,7 +49,10 @@ const RPG95 = (() => {
       // type (0x19) : 0 = carte bornée, 1 = carte qui boucle sur ses bords, 2 = zone
       const m = { idx, name: cstr(h.subarray(0, 0x15)).trim() || ('Carte ' + idx), type: hv.getUint32(0x19, true) };
       maps.push(m);
-      if (m.type === 2) continue;
+      if (m.type === 2) {                              // zone : carte mère et case d'arrivée (0x43475F : +0x29, +0x35, +0x39)
+        m.parent = hv.getUint32(0x29, true); m.zx = hv.getUint32(0x35, true); m.zy = hv.getUint32(0x39, true);
+        continue;
+      }
       m.w = hv.getUint16(0x25, true); m.h = hv.getUint16(0x27, true);
       m.chips = [r.line(), r.line(), r.line(), r.line()];
       const n = m.w * m.h;

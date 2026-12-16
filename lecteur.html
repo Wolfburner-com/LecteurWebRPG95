@@ -605,8 +605,15 @@ async function execCommand(c, run, next) {
       if (next.op !== (c.op === 33 ? 35 : 33)) await new Promise(r => { a.resume = r; });
       return 0;
     }
-    case 34: G.flags.w3f0 = s16(c.p1); return 0;              // mots +0x3F0 / +0x3EE : rôle à trouver ❓
-    case 46: G.flags.w3ee = s16(c.p1); return 0;
+    case 34: G.flags.w3f0 = s16(c.p1); return 0;              // zone de la magie de fuite (jeu + 0x3F0, 0x43249D)
+    case 45: {                                                // champs magiques (jeu + 0x326, 100 zones, 0x4322AA)
+      const z = G.flags.zones = G.flags.zones || [];
+      const k = z.indexOf(c.p1);
+      if (c.p2 === 0) { if (k >= 0) z.splice(k, 1); }        // p2 = 0 : la zone est oubliée, les suivantes remontent
+      else if (k < 0 && z.length < 100 && G.rpg.maps.some(m => m.idx === c.p1 && m.type === 2)) z.push(c.p1);
+      return 0;
+    }
+    case 46: G.flags.w3ee = s16(c.p1); return 0;              // jeu + 0x3EE : rôle à trouver ❓
     case 36: case 37: case 38: case 39:                       // 0x46DC2C (et 0x461D8C pour 37) : rôle à trouver ❓
       G.flags.mode = { 36: 2, 37: 3, 38: 1, 39: 0 }[c.op]; return 0;
     case 40:                                                  // apparence de l'équipe (0x432CDA)
@@ -1146,7 +1153,12 @@ async function flash(text, sec = 0.5) {
 async function openMenu() {
   G.menuOpen = true;
   try { await menuMain(); }
-  catch (e) { console.error(e); log('<b>Erreur dans le menu</b>', String(e && e.stack || e)); }
+  catch (e) {
+    if (e && e.menuJump) {                                    // téléportation ou fuite : fenêtres fermées, puis le saut
+      G.wins = []; G.charWin = null; G.msg = null;
+      try { await zoneJump(e.menuJump); } catch (e2) { console.error(e2); log('<b>Erreur pendant le saut</b>', String(e2 && e2.stack || e2)); }
+    } else { console.error(e); log('<b>Erreur dans le menu</b>', String(e && e.stack || e)); }
+  }
   finally {                              // quoi qu'il arrive, le menu se referme entièrement
     G.wins = []; G.charWin = null; G.msg = null;
     if (G.wait && G.wait.menu) G.wait = null;
@@ -1240,16 +1252,16 @@ async function useItem(id, ch) {
   if (type >= 18) {                                           // parchemin : lance la magie n° type − 18 (0x4285B4)
     const m = G.magic[type - 18];
     if (!m || m.a <= 10 || (m.a >= 17 && m.a <= 19)) await flash(STR(64));   // magie d'attaque : rien hors combat
-    else await castMagic(ch || partyChars()[0], type - 18, ch, true);
+    else await castMagic(ch || partyChars()[0], type - 18, m.a === 20 ? await pickZone() : ch, true);
     return;
   }
-  if (ch.hp <= 0 && type !== 10) { await flash(STR(66)); return; }           // inconscient : « Pas d'effet! »
+  if (ch.hp <= 0 && type !== 10) { await flash(STR(65)); return; }           // inconscient (0x42861A : STRINGS[65])
   let msg = '';
   switch (type) {
     case 6: { const o = ch.hp; ch.hp = Math.min(ch.hp + v, ch.maxHp); msg = o === ch.hp ? ch.name + STR(67) : `${ch.name}'s Hp Up!!!`; break; }
     case 7: { const o = ch.mp; ch.mp = Math.min(ch.mp + v, ch.maxMp); msg = o === ch.mp ? ch.name + STR(67) : `${ch.name}'s Mp Up!!!`; break; }
     case 8: msg = ch.name + ((ch.state & 1) ? STR(32) : STR(67)); ch.state &= ~1; break;
-    case 9: log(`objet de type 9 (0x429B7B) : pas encore repris de l'exe`); return;
+    case 9: await purify(ch); return;                       // remède : guérit paralysie, mutisme, confusion, sommeil (0x4287A6)
     case 10:                                                  // réveil : PV = PV max × valeur % (au moins 1)
       if (ch.hp > 0) { msg = ch.name + STR(67); break; }
       ch.hp = Math.max(1, Math.floor(ch.maxHp * Math.min(v, 100) / 100)); ch.state = 0; msg = ch.name + STR(46); break;
@@ -1301,7 +1313,8 @@ async function menuMagic() {
     const id = ids[k], type = G.magic[id].a;
     if (type <= 10 || (type >= 17 && type <= 19)) { await flash(STR(64)); continue; }   // attaques et altérations : rien hors combat
     let target = null;
-    if (type === 11 || (type >= 13 && type <= 16)) {      // un allié à choisir
+    if (type === 20) { target = await pickZone(); if (target < 0) continue; }
+    else if (type === 11 || (type >= 13 && type <= 16)) {      // un allié à choisir
       const keep = G.charWin; G.charWin = null;
       target = await pickChar(false);
       closeCharWin(); G.charWin = keep;
@@ -1335,45 +1348,78 @@ async function castMagic(ch, id, t, fromItem) {
     for (const tg of partyChars()) {
       if (tg.hp <= 0) continue;
       const a = amount(tg);
-      if (a <= 0) { await flash(tg.name + STR(65)); continue; }
+      if (a <= 0) { await flash(tg.name + STR(66)); continue; }
       const o = tg.hp; tg.hp = Math.min(tg.hp + a, tg.maxHp);
       if (o !== tg.hp) await flash(`${tg.name} got some Mp! `);   // texte de l'exe (0x464777), bien qu'il s'agisse des PV
     }
     return;
   }
-  if (t.hp <= 0 && type !== 16) { await flash(STR(66)); return; }   // 0x428DDB : inconscient
+  if (type === 20 || type === 21) return zoneMagic(type, t);   // 0x429A98, 0x429AF4
+  if (t.hp <= 0 && type !== 16) { await flash(STR(65)); return; }   // 0x428DDB : inconscient
   let a = 0;
   if (type !== 16) {
     a = amount(t);
-    if (a <= 0 && !(type === 14 || type === 15)) { await flash(t.name + STR(65)); return; }
+    if (a <= 0 && !(type === 14 || type === 15)) { await flash(t.name + STR(66)); return; }
   }
   switch (type) {
     case 11: { const o = t.hp; t.hp = Math.min(t.hp + a, t.maxHp); await flash(o === t.hp ? t.name + STR(67) : `${t.name} got some Hp! `); break; }
     case 13: { const o = t.mp; t.mp = Math.min(t.mp + a, t.maxMp); await flash(o === t.mp ? t.name + STR(67) : `${t.name} Mp is Max!!! `); break; }   // texte de l'exe (0x46478D)
     case 14:                                                  // poison (0x429782)
-      if (!chance(t)) await flash(t.name + STR(65));
+      if (!chance(t)) await flash(t.name + STR(66));
       else if (!(t.state & 1)) await flash(t.name + STR(67));
       else { t.state &= ~1; await flash(t.name + STR(32)); }
       break;
-    case 15: {                                                // paralysie, mutisme, confusion, sommeil (0x42981D → 0x429B7B)
-      if (!chance(t)) { await flash(t.name + STR(65)); break; }
-      if (!(t.state & 0x1e)) { await flash(t.name + STR(67)); break; }
-      const lines = [[2, 35], [4, 38], [8, 41], [0x10, 44]].filter(([b]) => t.state & b).map(([, k]) => t.name + ' ' + STR(k));
-      t.state &= ~0x1e;
-      await flash(lines.join('\n'), 1);
+    case 15:                                                  // paralysie, mutisme, confusion, sommeil (0x42981D → 0x429B7B)
+      if (!chance(t)) await flash(t.name + STR(66));
+      else await purify(t);
       break;
-    }
     case 16:                                                  // réveil (0x429885)
       if (t.hp > 0) { await flash(t.name + STR(67)); break; }
       if (!chance(t)) { await flash(STR(47) + t.name + STR(48)); break; }
       t.hp = Math.max(1, Math.min(t.maxHp, Math.floor(Math.min(power, 100) * t.maxHp / 100) + Math.floor(Math.random() * 7) - 3));
       await flash(t.name + STR(46));
       break;
-    case 20:                                                  // téléportation vers un champ magique mémorisé (0x43475F) ⬜
-    case 21:                                                  // fuite vers le point de retour (+0x3F0) ⬜
-      await flash(STR(64));
-      break;
   }
+}
+// 0x429B7B : guérit paralysie, mutisme, confusion et sommeil (bits 1 à 4), un message d'une seconde par état
+async function purify(t) {
+  if (!(t.state & 0x1e)) { await flash(t.name + STR(67)); return; }
+  const lines = [[2, 35], [4, 38], [8, 41], [0x10, 44]].filter(([b]) => t.state & b).map(([, k]) => t.name + ' ' + STR(k));
+  t.state &= ~0x1e;
+  await flash(lines.join('\n'), 1);
+}
+// Zone où mène un saut magique (0x43475F) : une zone (type 2) dont la carte mère est une vraie carte assez grande,
+// et pas à bord d'un véhicule (jeu + 0x1DE ; véhicules pas encore repris)
+function zoneDest(zone) {
+  if (!(zone > 0 && zone <= 500) || G.vehicle) return null;
+  const z = G.rpg.maps.find(m => m.idx === zone && m.type === 2);
+  const p = z && G.rpg.maps.find(m => m.idx === z.parent && m.type !== 2);
+  return p && p.type <= 1 && p.w > z.zx && p.h > z.zy ? z : null;
+}
+// Téléportation (20) vers le champ magique choisi, fuite (21) vers la zone de la commande 34 (jeu + 0x3F0)
+async function zoneMagic(type, zone) {
+  const z = zoneDest(type === 20 ? zone : (G.flags.w3f0 || 0));
+  if (!z) { await flash(STR(64)); return; }                  // 0x46A48C : « Bien... rien ne se passe. »
+  throw { menuJump: z };                                      // 0x4276AA : le menu se ferme, puis le saut a lieu
+}
+// Le saut (0x434828) : bruit wibble.wav (étape 5), puis téléportation avec la transition n° 13 (mosaïque) à la place de celle du projet
+async function zoneJump(z) {
+  log('bruitage : wibble.wav <i>(étape 5)</i>');
+  const keep = G.sysTrans[0];
+  G.sysTrans[0] = 13;
+  try {
+    if (G.scr !== 3 && G.scr !== -1) { await transition(13, true); G.scr = 3; G.picture = null; }
+    await loadMap(z.parent, z.zx, z.zy);
+    await revealMap();
+  } finally { G.sysTrans[0] = keep; }
+}
+// Liste des champs magiques mémorisés, 10 par page (0x42713E) ; renvoie le n° de la zone choisie, ou 0
+async function pickZone() {
+  const zones = G.flags.zones || [];
+  const w = menuWin({ x: 180, y: 130, w: 240, rows: 10, paged: true, items: zones.map(i => [(G.rpg.maps.find(m => m.idx === i) || {}).name || '']) });
+  const k = await pick(w);
+  closeWin(w);
+  return k < 0 ? -1 : zones[k] || 0;
 }
 
 // Ordre : on choisit deux personnages, qui échangent leur place

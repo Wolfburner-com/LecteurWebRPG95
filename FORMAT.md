@@ -195,7 +195,9 @@ Après l'en-tête (offset 0x88), dans l'ordre ✅ (les 727 fichiers de Wolf se l
 | 51 | apparence de l'équipe : celle des personnages |
 | 52 | p1 = 11 / 12 : 0x46A260 := 0 / 1 ; sinon 0x4247E5 ⬜ |
 | 53 | classe de passage de l'équipe := p1 |
-| 14, 18, 19, 22, 23, 24, 45, 49, 54 | ⬜ (cas lus dans `0x4323BA`, rôle à confirmer) |
+| 34 | zone de la magie de fuite := p1 (jeu + 0x3F0, 0x43249D) ✅ |
+| 45 | champs magiques (jeu + 0x326, 100 × u16, 0x4322AA) ✅ : p2 = 0 → la zone p1 est retirée, les suivantes remontent ; sinon, si la carte p1 est une zone et n'y est pas, elle est ajoutée à la fin. Wolf n'utilise ni 34 ni 45. |
+| 14, 18, 19, 22, 23, 24, 49, 54 | ⬜ (cas lus dans `0x4323BA`, rôle à confirmer ; 54 appelle 0x435B9B puis continue dans le cas 34) |
 
 **Codes `$` des messages** (0x43051B) : `$$` dollar, `$0` nom du chef d'équipe, `$1`…`$8` nom du personnage, `$G` or, `$U` unité de l'or, `$R` retour à la ligne, `$Wnn` attente de nn dixièmes de seconde (0 = touche), `$Sn` et `$N` mots japonais selon la taille de l'équipe ; tout autre code est supprimé.
 
@@ -322,8 +324,11 @@ Lancer une magie (0x428A9C ; types par la table de sauts 0x428EE3) ✅ :
 - sauf si elle vient d'un objet (dernier argument 1) : message « lanceur magie STRINGS[60] », puis muet (état bit 2) → STRINGS[61], PM insuffisants → STRINGS[62], sinon PM − coût ;
 - cible inconsciente et type ≠ 16 → STRINGS[66] ; types 1 et 12 (toute l'équipe) : test par membre ;
 - montant (0x428E09) : puissance × efficacité / 100 (efficacité = octet +0x41 + n° de la magie de la cible, 100 partout dans Wolf ; pour les attaques sur l'équipe, moins la valeur +4 de la cible), puis ± d au hasard avec d = max(1, montant / 5) ; montant ≤ 0 → nom + STRINGS[65] (sauf types 2-7, 14, 15) ;
-- 11 PV d'un allié (« %s got some Hp! », nom + STRINGS[67] si déjà au max), 12 PV de toute l'équipe (message de l'exe : « %s got some Mp! »), 13 PM d'un allié (« %s Mp is Max!!! »), 14 poison (réussite si hasard % 100 < efficacité), 15 paralysie, mutisme, confusion, sommeil (bits 1-4, 0x429B7B : STRINGS 35, 38, 41, 44, message de 1 s), 16 réveil (PV = PV max × min(puissance, 100) % + hasard(−3..3), borné à 1..max ; échec : STRINGS[47] + nom + STRINGS[48]), 20 téléportation vers une zone (carte de type 2, 0x43475F : carte mère +0x29, x +0x35, y +0x39, son wibble.wav, transition 13) parmi les « champs magiques » mémorisés (jeu + 0x326 ⬜), 21 fuite vers la zone mémorisée en jeu + 0x3F0 (commande 0x432358 ⬜) ; sinon STRINGS[64].
+- 11 PV d'un allié (« %s got some Hp! », nom + STRINGS[67] si déjà au max), 12 PV de toute l'équipe (message de l'exe : « %s got some Mp! »), 13 PM d'un allié (« %s Mp is Max!!! »), 14 poison (réussite si hasard % 100 < efficacité), 15 paralysie, mutisme, confusion, sommeil (bits 1-4, 0x429B7B : STRINGS 35, 38, 41, 44, message de 1 s), 16 réveil (PV = PV max × min(puissance, 100) % + hasard(−3..3), borné à 1..max ; échec : STRINGS[47] + nom + STRINGS[48]), 20 téléportation vers une zone (carte de type 2, 0x43475F : carte mère +0x29, x +0x35, y +0x39, son wibble.wav, transition 13) parmi les « champs magiques » mémorisés (jeu + 0x326 ⬜), 21 fuite vers la zone mémorisée en jeu + 0x3F0 (commande 34) ; échec (zone invalide, véhicule) → STRINGS[64].
 - Hors combat, les types 0-10 et 17-19 ne font rien (STRINGS[64]) ; les parchemins (objets de type ≥ 18) lancent la magie n° type − 18 sans coût.
+- Messages : la table des pointeurs STRINGS est en 0x46A38C ✅ (0x46A40C = n° 32, 0x46A490 = n° 65 « Il n'y pas eu d'effet. » pour une cible inconsciente, 0x46A494 = n° 66 « Pas d'effet! » pour un effet nul ou raté, 0x46A498 = n° 67).
+- Téléportation : le menu affiche les champs magiques mémorisés, 10 par page (0x42713E), et passe le n° de la zone choisie comme cible. Le saut (0x43475F) exige une zone (type 2, n° ≤ 500) dont la carte mère est de type 0 ou 1 et contient la case d'arrivée, hors véhicule (jeu + 0x1DE) ; il joue wibble.wav, ferme le menu (0x4276AA), puis téléporte (0x41F179) avec la transition système n° 0 remplacée par 13 le temps du saut.
+- Objet de type 9 (0x4287A6) : appelle directement 0x429B7B (guérison des états 1 à 4), sans tirage.
 
 **Personnage** (933 octets dans le .RPG), copié au début de la partie dans une fiche de 0xB8 octets (jeu + 0x1083E, 0x4225FA) ✅ :
 

@@ -525,6 +525,7 @@ function frame(now) {
   const T = +$('tick').value;
   G.acc += Math.min(now - G.last, 250); G.last = now;
   if (G.wait && G.wait.until !== undefined && now >= G.wait.until) endWait();
+  if (G.wait && G.wait.sound && !SON.playing.midi && !SON.playing.wav) endWait();   // auberge : fin de la musique
   if (G.wait || G.over || G.trans || G.menuOpen) G.acc = 0;     // message, choix ou attente : le moteur est arrêté (boucle 0x428135)
   readInput();
   if (G.loading) G.acc = 0;
@@ -614,8 +615,8 @@ async function execCommand(c, run, next) {
     case 49:                                                  // musique système n° (p3 >> 8) & 0xFF := texte p1, réglages p2, p3 (0x4326BD)
       G.sysMusic[(c.p3 >>> 8) & 0xff] = { file: baseName(str(c.p1)), a: c.p2, b: c.p3 }; return 0;
     case 26: await cmdPicture(c, run); return 0;
-    case 27: unsupported(c, 'auberge'); return 0;
-    case 28: unsupported(c, 'magasin'); return 0;
+    case 27: await cmdInn(c, run); return 0;                  // auberge (0x432CAD → 0x431583)
+    case 28: await cmdShop(c, run); return 0;                 // magasin (0x432CBC → 0x4318F5)
     case 30:                                                  // fin de la partie (0x432EE7) : retour au titre
       closeMessage(); G.over = true; log('<b>Fin de la partie</b>'); return 0;
     case 31:                                                  // retour à la carte après une image (0x431455)
@@ -667,8 +668,8 @@ async function execCommand(c, run, next) {
     case 53: for (const a of G.party) a.cls = c.p1; return 0;   // classe de passage de l'équipe
     case 11: unsupported(c, 'caractéristique'); return 0;
     case 16: case 17: unsupported(c, c.op === 16 ? 'PV' : 'PM'); return 0;
-    case 23: unsupported(c, 'magie'); return 0;
-    case 24: unsupported(c, 'soins'); return 0;
+    case 23: partyChange(c.p1 & 0xff, c.p2); return 0;      // équipe (0x432AD4 → 0x425B21)
+    case 24: healParty(c.p1, c.p2); return 0;                 // soins (0x432AE9)
     case 29:                                                  // effet d'écran (0x4320CB)
       closeMessage();
       await screenEffect(G.scr === 3 ? 4 : c.p1, [c.p2 & 255, (c.p2 >> 8) & 255, (c.p2 >> 16) & 255, (c.p2 >>> 24) & 255], true);
@@ -717,7 +718,7 @@ async function cmdChoice(c, run) {
   const parts = (run.data.strings[c.p1] || '').split(',');
   const items = [];
   for (let i = 0; i < c.p2; i++) items.push(formatText(parts[i] || '').text.trim());
-  G.choice = { items, sel: 0 };
+  G.choice = Object.assign({ items, sel: 0 }, choiceLayout(items, 100));   // 0x430B70 : 0x42DD9B(-1, 100, 140…)
   await waitFor({ choice: true });
   const sel = G.choice.sel;
   G.choice = null; closeMessage();
@@ -729,9 +730,129 @@ function choiceRect() {               // fenêtre de choix, en pixels du jeu
   if (ch.pos) return { x: (SCREEN_W - ch.pos.w) >> 1, y: ch.pos.y, w: ch.pos.w, h: ch.items.length * ch.rowH + 2 };   // x = -1 : centrée (0x41FB09)
   return { x: 100, y: 140, w, h };                    // arguments 0x64, 0x8C de 0x42DD9B ❓
 }
+// Fenêtre de choix 0x42DD9B(x, y, largeur, …) : x = -1 centrée ; largeur 140 au moins (+ 16 de bord : 156 px sur la
+// capture de l'écran d'accueil). Mêmes arguments pour les choix des messages, de l'auberge et du magasin.
+function choiceLayout(items, y) {
+  ctx.font = FONT;
+  const w = Math.max(140, ...items.map(t => Math.ceil(ctx.measureText(t).width) + 8)) + 16;
+  return { pos: { y, w }, center: true, rowH: 21, pad: 1 };
+}
+// Choix qu'on peut quitter par Échap (auberge, magasin : réponse −1)
+async function choose(items, y) {
+  G.choice = Object.assign({ items, sel: 0, cancel: true }, choiceLayout(items, y));
+  await waitFor({ choice: true });
+  const sel = G.choice.sel;
+  G.choice = null;
+  return sel;
+}
 function moveChoice(d) {
   const ch = G.choice, n = ch.items.length;
   if (d === 0) ch.sel = (ch.sel + n - 1) % n; else if (d === 2) ch.sel = (ch.sel + 1) % n;
+}
+
+// ---------- Équipe, soins, auberge, magasin ----------
+// Commande 23 (0x425B21) : p1 = personnages (un bit chacun), p2 = 0 ajouter, 1 retirer, 2 remplacer l'équipe.
+// L'ordre est gardé ; les nouveaux viennent à la suite, par n° de personnage. Une équipe vide est refusée.
+function partyChange(mask, mode) {
+  const cur = G.partyMask;
+  const next = mode === 2 ? mask : mode === 1 ? cur & ~mask : cur | mask;
+  if (!(next & 0xff)) return;
+  const order = G.party.filter(a => a.charIndex !== undefined && (next >> a.charIndex) & 1);
+  for (let i = 0; i < 8; i++) if ((next >> i) & 1 && !order.some(a => a.charIndex === i)) {
+    const a = newActor(); a.graphic = G.rpg.characters[i].graphic; a.charIndex = i; order.push(a);
+  }
+  const lead = G.hero;                        // tous les membres sont replacés sur le chef, dans sa direction
+  for (const a of order) { a.x = a.tx = lead.x; a.y = a.ty = lead.y; a.dir = -1; a.sub = 0; a.face = a.faceNext = a.drawDir = lead.face; if (a !== order[0]) a.cls = lead.cls; }
+  const h0 = G.hist[0]; G.hist.fill(-1); if (order[0] === lead) G.hist[0] = h0;
+  G.party = order; G.hero = order[0]; G.partyMask = next & 0xff;
+  G.refresh = true;                           // 0x41C7D4 : les pages des événements sont revues
+}
+// Commande 24 (0x432AE9) : PV et PM rendus de (100 − 25 × p2) % du maximum ; p1 = 0 toute l'équipe, sinon le
+// personnage n° p1 − 1 s'il est dans l'équipe (0x43585D). Les états ne changent pas.
+function healParty(who, p2) {
+  const pct = 100 - 25 * p2;
+  const list = who === 0 ? partyChars() : G.party.some(a => a.charIndex === who - 1) ? [G.chars[who - 1]] : [];
+  for (const ch of list) {
+    ch.hp = Math.min(ch.hp + Math.trunc(pct * ch.maxHp / 100), ch.maxHp);
+    ch.mp = Math.min(ch.mp + Math.trunc(pct * ch.maxMp / 100), ch.maxMp);
+  }
+}
+// Ligne n° k d'un texte (0x431558 : lignes séparées par « \n »)
+function textLine(s, k) { return ((s || '').split('\n')[k] || '').replace(/\r$/, ''); }
+// Message 0x42B2F1 qui reste affiché (fermé ensuite par 0x4276AA(6) ou par le message suivant)
+async function say(text, sec) {
+  G.msg = { x: MSG.x, y: MSG.yBottom, w: MSG.w, h: MSG.h, text: formatText(text).text };
+  await waitTenths(msgTenths(sec));
+}
+// Commande 27, auberge (0x431583). Texte p1 : ligne 0 accueil, 1 au réveil, 2 refus ; p2 prix ; p3 bits 14 PV,
+// 13 PM rendus, bit 1 (paralysie, confusion) et bit 0 (poison) des états guéris.
+async function cmdInn(c, run) {
+  const text = run.data.strings[c.p1] || '', price = c.p2;
+  await say(`${textLine(text, 0)}(Cost ${price} ${G.rpg.goldUnit})`, 0.1);
+  const k = await choose([STR(112), STR(113)], 100);       // « Rester / Ne pas rester »
+  closeMessage();
+  if (k !== 0) { await flash(textLine(text, 2), 1); closeMessage(); return; }
+  if (G.gold < price) { await flash(STR(114), 1); closeMessage(); return; }
+  G.gold -= price;
+  await screenEffect(7, [0, 0, 0, 0], false);                // 0x432042(7) : palette vers le noir, écran noir
+  G.scr = 3; G.picture = null;
+  SON.save(); SON.play(SON.STOP_NAME, 0, 0, false);          // musique mise de côté, puis musique système n° 11
+  const mid = /\.mid/.test(G.sysMusic[11] ? G.sysMusic[11].file : '');
+  SON.sys(G.sysMusic, 11, 1);
+  for (const ch of partyChars()) {
+    if (c.p3 & 0x4000) ch.hp = ch.maxHp;
+    if (c.p3 & 0x2000) ch.mp = ch.maxMp;
+    if (c.p3 & 2) ch.state &= 0xdd;
+    if (c.p3 & 1) ch.state &= 0xde;
+  }
+  await waitTenths(10);
+  // 0x427FF2 : on attend la fin de la musique de la nuit ; Espace ou Entrée l'arrête
+  if (mid || SON.playing.wav) { await waitFor({ sound: true }); SON.stopMusic(); }
+  SON.restore(false);                                          // 0x435923(0)
+  const lead = G.hero;                                         // 0x4356F4 : les compagnons rejoignent le chef
+  for (const a of G.party) { a.x = a.tx = lead.x; a.y = a.ty = lead.y; a.dir = -1; a.sub = 0; a.face = a.faceNext = a.drawDir = lead.face; }
+  G.hist.fill(-1);
+  G.scr = 0; showFrame();                                      // 0x417733(0) : la carte, encore dans le noir
+  await screenEffect(7, [100, 100, 100, 0], true);            // puis la palette revient (teinte remise à zéro)
+  await flash(textLine(text, 1), 1);
+  closeMessage();
+}
+// Commande 28, magasin (0x4318F5). p1 : texte de 100 caractères, « X » en position n = objet n en vente (0x426B38) ;
+// p2 : répliques (0 accueil, 1 après une affaire, 2 sans affaire) ; p3 = 1 : achat seulement.
+async function cmdShop(c, run) {
+  const dialog = run.data.strings[c.p2] || '', stock = run.data.strings[c.p1] || '', buyOnly = c.p3 === 1;
+  let deals = 0;
+  for (;;) {
+    await say(deals > 0 ? STR(105) : textLine(dialog, 0), 0.1);     // « Veux tu autre chose ? »
+    const menu = buyOnly ? [STR(100), STR(102)] : [STR(100), STR(101), STR(102)];
+    const k = await choose(menu, 102);
+    if (k < 0 || k === menu.length - 1) break;
+    const buy = k === 0;
+    const ids = [];
+    if (buy) { for (let i = 0; i < 100; i++) if (stock[i] === 'X' && G.items[i]) ids.push(i); }
+    else for (let i = 0; i < 100; i++) if (G.inventory[i] > 0 && G.items[i]) ids.push(i);   // 0x426B6E(8) : tout l'inventaire
+    if (!ids.length) { closeMessage(); await notice(buy ? STR(106) : STR(90)); continue; }
+    await say(`${buy ? STR(103) : STR(104)} (Money${buy ? ' ' : ':'}${G.gold} ${G.rpg.goldUnit})`, 0.1);
+    // liste 0x41072B en (200, 102), 240 de large, 10 lignes par page : nom et prix (moitié à la vente, 0x426FB9)
+    const w = menuWin({ x: 200, y: 102, w: 240, rows: 10, paged: true,
+      items: ids.map(i => [G.items[i].name, String(buy ? s16(G.items[i].a) : Math.trunc(s16(G.items[i].a) / 2))]) });
+    const sel = await pick(w);
+    closeWin(w);
+    if (sel < 0) continue;
+    const id = ids[sel], it = G.items[id], price = s16(it.a);
+    if (buy) {
+      if ((G.inventory[id] || 0) >= G.rpg.itemMax) { await say(STR(107), 1); continue; }
+      if (price > G.gold) { await say(STR(108), 1); continue; }
+      G.inventory[id] = (G.inventory[id] || 0) + 1; G.gold -= price; deals++;
+    } else {
+      if (it.b === 5 || price <= 1) { await say(STR(110), 1); continue; }   // objet de type 5 ou sans valeur
+      G.inventory[id]--; G.gold = Math.min(G.gold + Math.trunc(price / 2), 100000000); deals++;
+    }
+  }
+  closeMessage();
+  if (deals > 0) G.refresh = true;                             // 0x46DBA4 : les pages sont revues
+  await flash(textLine(dialog, deals > 0 ? 1 : 2), 1);
+  closeMessage();
 }
 
 // ---------- Images (0x430EC0) ----------
@@ -1839,6 +1960,7 @@ window.addEventListener('keydown', e => {
     return;
   }
   if (e.repeat) return;
+  if (e.code === 'Escape' && G.choice && G.choice.cancel) { G.choice.sel = -1; keyWait(); return; }
   if (e.code === 'Escape') { if (G.map && !G.script && !G.wait && !G.menuOpen) G.menuReq = !G.menuReq; return; }   // 0x42EFB6 : un 2e appui annule
   if (G.choice && e.code in KEYS) { moveChoice(KEYS[e.code]); return; }
   if (ok) { if (G.wait) keyWait(); else if (G.hero.routeMode === 0x1c && !G.menuOpen) action(false); }

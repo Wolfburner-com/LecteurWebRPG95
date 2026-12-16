@@ -40,6 +40,8 @@ Langue du projet, des commentaires et de l'interface : **français**.
   - [x] touche d'action et arrivée sur une case (0x421279)
   - [x] fenêtres transparentes ou Windows 95 (option du projet), transitions d'écran, compagnons
   - [x] effets d'écran de la commande 29 (éclairs, tremblements, palette)
+  - [x] magasins (28), changement d'équipe (23), soins (24)
+  - [ ] commandes 36 à 39 et 46 (rôle inconnu), véhicules
 - [x] Étape 3 : menus, inventaire, sauvegarde
   - [x] menu Échap : Objets (effets hors combat), Équipement, Status, Ordre, liste des magies, System
   - [x] écran d'accueil Nouveau / Charger, sauvegarde et chargement (format du lecteur)
@@ -55,7 +57,8 @@ Langue du projet, des commentaires et de l'interface : **français**.
   - [x] banques d'échantillons : gm.dls de Windows (choisi par le joueur, gardé dans le navigateur) ou SoundFont 2
   - [x] banque libre servie avec le lecteur : GeneralUser GS 2.0.3 dans `sons/banque.sf2`
   - [x] enveloppe de hauteur des SF2 (instruments accordés par elle, ex. l'ocarina de GeneralUser GS)
-  - [ ] vibrato (LFO), filtre et modulateurs des banques ; auberge
+  - [x] auberge (commande 27, musique système 11 jouée une fois)
+  - [ ] vibrato (LFO), filtre et modulateurs des banques
 
 ## Points connus
 - Les noms de fichiers sont insensibles à la casse (`mchip0.bmp` / `MCHIP0`), et certains chemins sont absolus (`C:\RPG95\Wolf\x.mid`) : ne garder que le nom.

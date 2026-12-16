@@ -165,7 +165,7 @@ Après l'en-tête (offset 0x88), dans l'ordre ✅ (les 727 fichiers de Wolf se l
 |---|---|
 | 0 | fin |
 | 1 | message (0x4308C7) : texte n° p1. Fenêtre de 456 × 92, centrée, en y = 360 si p2 bit 1, sinon y = 32. Attente : `$Wnn` s'il y en a un ; aucune si la commande suivante est un choix ; touche seule si p2 bit 0 ; sinon durée du .RPG (0x46A268), la touche abrège. Le moteur est arrêté pendant l'attente (0x428135) |
-| 2 | choix (0x430ABA) : libellés séparés par des virgules dans le texte p1, p2 libellés ; renvoie l'octet `(p3 >> 8 × (3 − n°)) & 0xFF` (étiquette de la branche) ; fenêtre ❓ en (100, 140) |
+| 2 | choix (0x430ABA) : libellés séparés par des virgules dans le texte p1, p2 libellés ; renvoie l'octet `(p3 >> 8 × (3 − n°)) & 0xFF` (étiquette de la branche) ; fenêtre 0x42DD9B(x = −1 centrée, y = 100, largeur 140 au moins + 16, …) comme l'écran d'accueil (capture : 156 px) |
 | 3 | fin de bloc (rien) |
 | 4 | combat contre un groupe tiré entre p1 et p2 (0x434332) ⬜ |
 | 5 | téléportation (0x41F179) : carte p1, case p2, p3 |
@@ -181,8 +181,10 @@ Après l'en-tête (offset 0x88), dans l'ordre ✅ (les 727 fichiers de Wolf se l
 | 32 | musique système de la carte en cours (en-tête +0x4A, 0x43273C → 0x4209F7) ✅ |
 | 49 | musique système n° (p3 >> 8) & 0xFF := texte p1, réglages p2, p3 (0x4326BD) ✅ |
 | 26 | image (0x430EC0), fichier = texte p1. p2 : bit 0 ramenée à l'écran (forcé si plus grande que 640 × 480), bit 1 garde les proportions et transparence, bit 2 écran noir dessous, bits 4-7 position (colonne = n % 3, ligne = n / 3 : bord + 20, centre, autre bord − 20 ; 0x430DA3, hauteur 0x430E28 ❓), bits 16+ effet ⬜ |
-| 27 | auberge (texte p1 : répliques) ⬜ |
-| 28 | magasin ⬜ |
+| 23 | équipe (0x425B21) : p1 = personnages (un bit chacun), p2 = 0 ajouter, 1 retirer, 2 remplacer ; ordre gardé, nouveaux à la suite par n° ; équipe vide refusée ; tous replacés sur le chef ✅ |
+| 24 | soins (0x432AE9) : PV et PM + (100 − 25 × p2) % du maximum, bornés ; p1 = 0 toute l'équipe, sinon le personnage p1 − 1 s'il en fait partie (0x43585D) ; états inchangés ✅ |
+| 27 | auberge (0x431583), voir « Auberge et magasin » ✅ |
+| 28 | magasin (0x4318F5), voir « Auberge et magasin » ✅ |
 | 29 | effet d'écran n° p1, couleur p2 (0x4320CB), voir « Effets d'écran » |
 | 30 | fin de la partie, retour au titre (0x432EE7) |
 | 31 | retour à la carte après une image, transition n° p1 (0x431455), voir « Écran » |
@@ -524,3 +526,10 @@ Le lecteur écrit son propre format (JSON « lecteur-web-rpg95 », extension .sa
 **Banque DLS** (gm.dls : 235 instruments, dont 98 variantes GS et 9 kits de percussions, 495 échantillons de 22 050 Hz, 16 bits) ✅ : `lins` → `ins ` (`insh` : régions, banque (bit 31 = percussions, CC0 en bits 8-14), programme ; `lrgn` → `rgn ` : `rgnh` notes, vélocités, groupe exclusif ; `wsmp` note de référence, accord, gain en 1/655 360 dB, boucle ; `wlnk` n° de l'échantillon ; `lart` → `art1` connexions) ; `ptbl` décalages des échantillons dans `wvpl`. Connexions reprises : enveloppe de volume (0x206 attaque, 0x207 déclin, 0x209 relâchement en timecents, 0x20A palier en 0,1 %), note → déclin (le piano s'éteint plus vite dans l'aigu), atténuation (0x001), hauteur (0x003), panoramique (0x004). Non reprises ⬜ : vibrato (LFO), enveloppe de hauteur, molette. Dans gm.dls, les percussions ont un relâchement de 40 s : elles ne s'arrêtent pas au relâchement de la note.
 
 **Banque SF2** ✅ : générateurs standard (zones globales, préréglage ajouté à l'instrument), enveloppe de volume (33-38, note → maintien et déclin 39-40), et **enveloppe de modulation vers la hauteur** (7, 25-32). Elle est indispensable avec GeneralUser GS : certains instruments sont accordés bas et remontés par elle (l'ocarina, programme 79, mélodie de Title.mid de Wolf : accord grossier −7 demi-tons, enveloppe +700 cents), et sans elle ils jouent une quinte trop bas. Au relâchement, elle redescend à 0 avec la note (léger glissando de fin de note, voulu par la banque). Non repris ⬜ : modulateurs (la plupart visent le filtre et l'effet de la vélocité), LFO (vibrato), filtre.
+
+
+## Auberge et magasin (commandes 27 et 28)
+
+**Auberge** (0x431583) ✅ : texte p1 en lignes (0x431558, séparées par « \n ») : 0 accueil, 1 au réveil, 2 refus. Message « accueil(Cost p2 unité) » (0x42B2F1, 0,1 × délai), choix STRINGS 112 / 113 (0x42DD9B(−1, 100, 140, 50)). Refus ou Échap : ligne 2 ; or insuffisant : STRINGS 114. Sinon : or − p2 ; palette vers le noir et écran noir (0x432042(7)) ; musique mise de côté, arrêtée, puis musique système 11 jouée une fois (0x4209F7(11, 1)) ; pour chaque membre, p3 bit 14 → PV max, bit 13 → PM max, bit 1 → états & 0xDD, bit 0 → états & 0xDE ; attente 1 s ; attente de la fin de la musique si c'est un .mid (0x427FF2, Espace ou Entrée l'arrête) ; musique reprise (0x435923) ; compagnons sur le chef (0x4356F4) ; carte affichée puis palette ramenée à 100 % en fondu **et mémorisée** (0x419A79(7, 100, 100, 100, 0, 1) : l'auberge efface la teinte de la commande 29) ; ligne 1 (1 s). Wolf : p3 = 0x6003 (tout), 0x6000.
+
+**Magasin** (0x4318F5) ✅ : p1 = texte de 100 caractères, « X » en position n → objet n en vente (0x426B38) ; p2 = répliques (0 accueil, 1 après au moins une affaire, 2 sans affaire) ; p3 = 1 : « Achat / C'est fini » seulement, sinon « Achat / Vente / C'est fini » (STRINGS 100-102, choix 0x42DD9B(−1, 102, 140, 50)). Boucle : accueil (ou STRINGS 105 après une affaire), choix ; Achat : « STRINGS 103 (Money %d unité) », liste des objets en vente ; Vente : « STRINGS 104 (Money:%d unité) », tout l'inventaire (0x426B6E(8)) ; liste vide : STRINGS 106 (achat) ou 90 (vente). Liste 0x41072B en (200, 102), 240 de large, 10 lignes par page, nom et prix (moitié à la vente, 0x426FB9). Achat : refusé à la quantité maximale (STRINGS 107) ou sans assez d'or (108) ; sinon +1, or − prix, sans confirmation (le texte STRINGS 109 est préparé mais jamais affiché). Vente : refusée pour le type 5 ou un prix ≤ 1 (110) ; sinon −1, or + prix / 2 (borné à 100 000 000). Fin : ligne 1 ou 2 (1 s).

@@ -131,7 +131,7 @@ const SON = (() => {
     const e = list && list[k];
     if (!e || !e.file) return;
     if (!once) return play(e.file, e.a, e.b, false);
-    if (ext(e.file) === 'mid') { applyMidiMixer(e.a, e.b); stopMusic(); const my = token; const m = await midiFile(e.file); if (m && my === token) { seq = new Sequencer(m); seq.start(); } return; }
+    if (ext(e.file) === 'mid') { applyMidiMixer(e.a, e.b); stopMusic(); const my = token; const m = await midiFile(e.file); if (m && my === token) { seq = new Sequencer(m, false); seq.start(); } return; }
     return se(e.file, e.a, e.b);
   }
   // Musique mise de côté (0x4358B7) puis reprise (0x435923)
@@ -187,8 +187,8 @@ const SON = (() => {
 
   // ---------- Séquenceur : programme les évènements un peu à l'avance, boucle à la fin ----------
   class Sequencer {
-    constructor(m) {
-      this.m = m; this.synth = new Synth(); this.out = this.synth.out; this.out.gain.value = midiMixer;
+    constructor(m, loop = true) {
+      this.m = m; this.loop = loop; this.endAt = 0; this.synth = new Synth(); this.out = this.synth.out; this.out.gain.value = midiMixer;
     }
     start() {
       const c = audio();
@@ -201,6 +201,7 @@ const SON = (() => {
       if (this.m.length <= 0) return;
       for (;;) {
         if (this.i >= ev.length) {                 // fin du morceau : on reprend du début (0x42FAF5)
+          if (!this.loop) { this.endAt = this.t0 + this.m.length; clearInterval(this.timer); break; }   // auberge : une fois
           this.t0 += this.m.length; this.i = 0;
           this.synth.reset(this.t0);
           if (this.t0 > horizon) break;
@@ -662,7 +663,7 @@ const SON = (() => {
     get music() { return { ...music }; },
     set music(m) { music = { name: m.name ?? null, a: m.a | 0, b: m.b | 0 }; },
     STOP_NAME, parseMidi,
-    get playing() { return { midi: !!seq, wav: !!wavMusic, slots: slots.map(Boolean) }; },
+    get playing() { return { midi: !!seq && !(seq.endAt && audio().currentTime >= seq.endAt), wav: !!wavMusic, slots: slots.map(Boolean) }; },
     get seqInfo() { return seq ? { voices: seq.synth.voices.length, i: seq.i, n: seq.m.events.length, length: seq.m.length } : null; },
   };
 })();

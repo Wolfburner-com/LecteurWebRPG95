@@ -195,7 +195,7 @@ Après l'en-tête (offset 0x88), dans l'ordre ✅ (les 727 fichiers de Wolf se l
 | 41, 43 | lenteur de l'équipe (41) ou de l'événement (43) : tirage ajouté (p3 bit 0) ou affecté, bornée à 1..20 |
 | 42 | apparence de l'événement : p2 |
 | 44 | type de déplacement de l'événement := p1 |
-| 47, 48 | véhicules ⬜ (suspendent le script) |
+| 47, 48 | monter dans le véhicule de l'événement du script (0x43250A) / en descendre (0x4324CC) ; le script est suspendu jusqu'à la fin de la manœuvre, et s'arrête si la descente est impossible. Voir « Véhicules » ✅ |
 | 50 | transition système p1 := p2 (0x46EBB4) |
 | 51 | apparence de l'équipe : celle des personnages |
 | 52 | p1 = 11 / 12 : sauvegarde libre interdite / permise (0x46A260 := 0 / 1) ✅ ; sinon boîte « Save game » (0x4247E5) |
@@ -373,9 +373,9 @@ Fichier .sav de l'original (0x424576) ✅, vérifié sur une sauvegarde de Wolf 
 | 30 | 0x461D90 | « RPGMakr95 » (le chargement refuse un autre en-tête : « This is an old save game ») |
 | 5 | 0x461DAE | version « 1.23 » |
 | 4 | 0x46A5E4 | n° de la carte |
-| 100 | [jeu + 0xB496] | table des 10 véhicules, 10 octets chacun, pointeur de l'objet en +6 ⬜ |
-| 4 | jeu + 0x1DE | à bord d'un véhicule (commandes 47, 48) ⬜ |
-| variable | objets des véhicules | chacun écrit par sa propre méthode (vtable + 4), absents si le pointeur est nul ⬜ |
+| 100 | [jeu + 0xB496] | table des 10 véhicules : u16 n° de l'événement, u32 carte, u32 objet ✅ |
+| 4 | jeu + 0x1DE | à bord d'un véhicule (commandes 47, 48) ✅ |
+| variable | objets des véhicules | pour chaque n° non nul (0x424C90) : l'acteur écrit tel quel de +0x04 à +0x6D (0x41C8B9 ; suivi du trajet en cours, +0x5A octets, si +0x6A n'est pas nul), puis +0x72 (4), page +0x76 (1), +0x77 … +0xCE (88 octets) et 4 textes (longueur sur un octet) (0x41DD6E). À bord, le 1er est le véhicule mené (0x424DC5) ❓ non vérifié sur un fichier |
 | 16 | jeu + 0xB76E | u32 compagnons affichés, u32 taille de l'équipe (+0xB772), puis n° des personnages de l'équipe, un octet chacun (+0xB776) |
 | 0x370 | [jeu + 0x3036] | 8 acteurs de 0x6E octets (structure « Moteur : déplacements »), un par personnage, dans l'ordre du .RPG ; celui du 1er membre de l'équipe porte la position (+4, +8) et la direction (+0x1E) du héros |
 | 0x1140 | jeu + 0x1080E | +0x30 : 8 fiches de 0xB8 octets, l'équipe d'abord, n° du personnage en +0xAF ; +0x5F4 (jeu + 0x10E02) : équipement, 5 octets par n° de personnage ; +0x61C (jeu + 0x10E2A) : niveaux d'apprentissage des magies, 100 octets par n° |
@@ -391,7 +391,7 @@ Fichier .sav de l'original (0x424576) ✅, vérifié sur une sauvegarde de Wolf 
 | 2 | jeu + 0x3F0 | zone de la fuite (commande 34) |
 | 4 | 0x46DC2C | commandes 36 à 39 |
 
-Le lecteur lit ces fichiers (sauf avec un véhicule ⬜) et les convertit dans son propre état.
+Le lecteur lit ces fichiers et les convertit dans son propre état (à bord d'un véhicule : lu d'après l'exe, sans fichier pour le vérifier ❓).
 Le lecteur écrit son propre format (JSON « lecteur-web-rpg95 », extension .sav) avec ces informations.
 
 ## Combats (étape 4)
@@ -533,3 +533,16 @@ Le lecteur écrit son propre format (JSON « lecteur-web-rpg95 », extension .sa
 **Auberge** (0x431583) ✅ : texte p1 en lignes (0x431558, séparées par « \n ») : 0 accueil, 1 au réveil, 2 refus. Message « accueil(Cost p2 unité) » (0x42B2F1, 0,1 × délai), choix STRINGS 112 / 113 (0x42DD9B(−1, 100, 140, 50)). Refus ou Échap : ligne 2 ; or insuffisant : STRINGS 114. Sinon : or − p2 ; palette vers le noir et écran noir (0x432042(7)) ; musique mise de côté, arrêtée, puis musique système 11 jouée une fois (0x4209F7(11, 1)) ; pour chaque membre, p3 bit 14 → PV max, bit 13 → PM max, bit 1 → états & 0xDD, bit 0 → états & 0xDE ; attente 1 s ; attente de la fin de la musique si c'est un .mid (0x427FF2, Espace ou Entrée l'arrête) ; musique reprise (0x435923) ; compagnons sur le chef (0x4356F4) ; carte affichée puis palette ramenée à 100 % en fondu **et mémorisée** (0x419A79(7, 100, 100, 100, 0, 1) : l'auberge efface la teinte de la commande 29) ; ligne 1 (1 s). Wolf : p3 = 0x6003 (tout), 0x6000.
 
 **Magasin** (0x4318F5) ✅ : p1 = texte de 100 caractères, « X » en position n → objet n en vente (0x426B38) ; p2 = répliques (0 accueil, 1 après au moins une affaire, 2 sans affaire) ; p3 = 1 : « Achat / C'est fini » seulement, sinon « Achat / Vente / C'est fini » (STRINGS 100-102, choix 0x42DD9B(−1, 102, 140, 50)). Boucle : accueil (ou STRINGS 105 après une affaire), choix ; Achat : « STRINGS 103 (Money %d unité) », liste des objets en vente ; Vente : « STRINGS 104 (Money:%d unité) », tout l'inventaire (0x426B6E(8)) ; liste vide : STRINGS 106 (achat) ou 90 (vente). Liste 0x41072B en (200, 102), 240 de large, 10 lignes par page, nom et prix (moitié à la vente, 0x426FB9). Achat : refusé à la quantité maximale (STRINGS 107) ou sans assez d'or (108) ; sinon +1, or − prix, sans confirmation (le texte STRINGS 109 est préparé mais jamais affiché). Vente : refusée pour le type 5 ou un prix ≤ 1 (110) ; sinon −1, or + prix / 2 (borné à 100 000 000). Fin : ligne 1 ou 2 (1 s).
+
+
+## Véhicules (commandes 47 et 48)
+
+Table jeu + 0xB496 : 10 entrées de 10 octets { u16 n° de l'événement, u32 carte, u32 acteur }, la plus récente en tête (0x421957 insère en tête, 0x4219FB décale et oublie la 10e). Un véhicule n'est plus un événement de la carte : au chargement d'une carte, les événements dont le n° est dans la table sont ignorés (0x421910, appelé par 0x421B2F) ; les véhicules de la table sont mis à jour (0x420914) et déclenchés (0x4203D9) sur leur carte, et leurs pages sont revues avec celles des événements (0x41F0C7), sauf celui dont le script tourne ou attend ✅.
+
+**Montée** (commande 47, l'acteur du script est le véhicule) ✅ : fenêtres fermées (0x4340C4), véhicule en tête de la table (n° 0, carte en cours, retiré des événements) ; héros : +0x22 = 6, attente (0x11), +0x52 = 0x1A ; 0x46DC2C = 1. À chaque attente qui commence, la direction entre dans l'historique des compagnons (0x420F03, 0x420F2D) ; le 2e membre prend la direction du héros (0x4202AD). Quand le dernier membre attend lui aussi (0x420249, état 0x2F → 0x42051B) : 0x46DC2C = 0, directions des membres et historique effacés, un seul marcheur (+0xB76E = 1), le véhicule devient le héros (0x461AE4) dirigé par le joueur (+0x22 = 5), son n° passe dans la table (+0x18 = 0), plan +0x3E = 2 si sa classe est ≥ 5 (vaisseau, au-dessus de tout) sinon 1, animation 0x12, jeu + 0x1DE = 1 ; caméra (0x422128(−2, 1)) ; musique système n° classe du véhicule (0x4209F7) ; le script reprend.
+
+**À bord** : le véhicule marche avec sa propre classe de passage (bateaux 3, 4 ; vaisseaux 5, 6). Une téléportation emmène le véhicule (0x41F3BD : position, carte de la table) et garde le script du véhicule (0x42FE26). Pas de rencontre pour les classes ≥ 5, pas de contact ni de touche d'action pour les vaisseaux.
+
+**Descente** (0x420ABE : commande 48, ou touche d'action à bord si +0x22 ≠ 7, 0x41FEB8) ✅ : refusée si (vaisseau, classe 5 ou 6) la case du véhicule est occupée ou si son sol n'est pas praticable pour les classes 1 ou 2 (0x461D74 | 0x461D78) ; si la case devant (direction +0x1E) sort d'une carte qui ne boucle pas ; si cette case est occupée ou si son sol n'est pas praticable à pied (0x461D70). La case est vue par 0x41C58D : −2 si un acteur du plan 1 l'occupe, la tuile d'un événement du plan 0, sinon la tuile de la carte. Sinon : l'équipe revient sur la case du véhicule, dans sa direction ; le héros (+0x22 = 7, +0x52 = 0x19) fait un pas devant ; véhicule +0x22 = 0 ; 0x46DC2C = 1 ; jeu + 0x1DE = 0. Puis le héros attend, pas après pas, jusqu'à ce que le dernier membre attende (état 0x30 → 0x42062B) : +0x22 = 5, 0x46DC2C = 0, champs de page du véhicule rétablis (0x41E206) et son n° rendu, musique système n° classe du héros, arrivée sur la case (0x421279(1)), le script reprend. Commande 48 refusée : le script s'arrête (0x4324F3).
+
+Wolf : bateau (événement 515, classe 4, carte du monde) pour une traversée scriptée ; vaisseau (événement 349, classe 6, carte « Top ») qui vole jusqu'à la carte « Ciel », où l'événement 509 le fait atterrir.

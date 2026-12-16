@@ -42,11 +42,12 @@ Langue du projet, des commentaires et de l'interface : **français**.
   - [x] effets d'écran de la commande 29 (éclairs, tremblements, palette)
   - [x] magasins (28), changement d'équipe (23), soins (24)
   - [x] blocage du joueur pendant les scènes (commandes 36 à 39)
-  - [ ] commande 46 (rôle inconnu), véhicules
+  - [x] véhicules (commandes 47, 48) : montée, conduite, descente, téléportation à bord
+  - [ ] commande 46 (rôle inconnu)
 - [x] Étape 3 : menus, inventaire, sauvegarde
   - [x] menu Échap : Objets (effets hors combat), Équipement, Status, Ordre, liste des magies, System
   - [x] écran d'accueil Nouveau / Charger, sauvegarde et chargement (format du lecteur)
-  - [x] lire les .sav du jeu original (sauf à bord d'un véhicule)
+  - [x] lire les .sav du jeu original (à bord d'un véhicule : d'après l'exe, pas encore vérifié sur un fichier)
   - [x] magies hors combat (soins, états, réveil) et parchemins
   - [x] téléportation et fuite (champs magiques, commandes 34 et 45), objets de type 9
 - [x] Étape 4 : combats (formules exactes reprises de l'exe)

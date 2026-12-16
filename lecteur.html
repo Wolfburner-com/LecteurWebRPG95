@@ -157,7 +157,7 @@ async function openFolder(list) {
     trans: null, sysTrans: rpg.sysTrans.slice(), flags: {},
     pal: [100, 100, 100, 0], palStore: [100, 100, 100, 0], palMix: null,
     charaPal, basePal: charaPal, palIdx: new Map(),    // palette de base de l'écran, couleur → n° d'entrée   // teinte de la palette (+0x400, +0x800), fondu en cours
-    map: null, actors: [], hist: new Array(8).fill(-1),
+    map: null, actors: [], hist: new Array(8).fill(-1), vehicles: [], aboard: false,
     strings, items, magic, chars: [], wins: [], menuReq: false, menuOpen: false,
     sysMusic,
     monsters, eparty, monPicBuf, monPics, battle: null, defeat: false, encCount: 0, encZone: -1, zoneMap: null,
@@ -201,12 +201,14 @@ async function loadMap(idx, x, y) {
   G.map = m; G.wrap = m.type === 1; G.zoneMap = null;
   $('mapSel').value = idx;
   x = Math.min(Math.max(0, x), m.w - 1); y = Math.min(Math.max(0, y), m.h - 1);
-  for (const a of G.party) { a.x = a.tx = x; a.y = a.ty = y; a.dir = -1; a.sub = 0; }
+  for (const a of walkers()) { a.x = a.tx = x; a.y = a.ty = y; a.dir = -1; a.sub = 0; }
   G.hist.fill(-1);                     // 0x41F3AC
+  if (G.aboard) G.vehicles[0].map = idx;   // 0x41F3BD : le véhicule où l'on est suit l'équipe
   cameraReset();
   G.actors = [];
   for (let i = 0; i < m.events.length; i++) {
     const id = m.events[i]; if (!id) continue;
+    if (G.vehicles.some(v => v.id === id)) continue;   // 0x421B2F : un véhicule vit dans sa table, pas sur la carte
     const data = await eventData(id); if (!data) continue;
     const a = newActor();
     a.eventId = id; a.data = data;
@@ -214,6 +216,7 @@ async function loadMap(idx, x, y) {
     choosePage(a, true);
     G.actors.push(a);
   }
+  for (const v of G.vehicles) if (v.map === idx && v.actor !== G.hero) G.actors.push(v.actor);   // véhicules garés ici
   G.loading = false;
 }
 
@@ -238,11 +241,14 @@ function choosePage(a, force) {
   const pg = a.data.pages[p], g = pg.graphic;
   if (g < 0x100) { a.graphic = g & 63; a.face = a.faceNext = g >> 6; } else a.graphic = g;
   a.cooldown = 1;
-  // 0x41E206 : champs de la page
+  applyPage(a);
+  return true;
+}
+function applyPage(a) {                // 0x41E206 : champs de la page
+  const pg = a.data.pages[a.page];
   a.layer = pg.layer; a.move = pg.move; a.anim = pg.anim; a.vis = pg.visibility; a.speed = pg.speed; a.cls = pg.cls;
   a.routeMode = 0x1c; a.routePos = 0; a.routeStep = 1; a.route = null;
   if (pg.route.length) { a.route = pg.route; a.routeMode = 0; }
-  return true;
 }
 
 // ---------- Carte ----------
@@ -252,7 +258,9 @@ function atrAt(tile) {
   const sh = G.sheets[G.map.chips[tile >> 8].toLowerCase()];
   return sh && sh.atr ? sh.atr[tile & 255] : 0;
 }
-function allActors() { return G.actors.concat(G.party); }
+// Acteurs qui marchent (jeu + 0xB77E, nombre en +0xB76E) : l'équipe, ou le seul véhicule où l'on est
+function walkers() { return G.aboard ? [G.hero] : G.party; }
+function allActors() { return G.actors.concat(walkers()); }
 // Ce qui occupe une case sur un plan (grilles 0x46CA60 + plan × 0x5D8, remplies au dessin)
 function actorAt(x, y, layer, except) {
   for (const a of allActors()) {
@@ -476,7 +484,8 @@ function readInput() {                 // 0x41FFEB : ordre haut, gauche, bas, dr
 // le membre n° i rejoue la direction prise par le héros i pas plus tôt (sans test de passage).
 function followParty(dir) {
   G.hist.copyWithin(1, 0, 7); G.hist[0] = dir;
-  for (let i = G.party.length - 1; i >= 1; i--) tryDir(G.party[i], G.hist[i]);
+  const w = walkers();
+  for (let i = w.length - 1; i >= 1; i--) tryDir(w[i], G.hist[i]);
 }
 // +0x14 : l'événement a été dessiné (case de -1..20 × -1..15 à l'écran, 0x41D1D3) ; seuls ceux-là démarrent seuls
 function onScreen(a) {
@@ -493,7 +502,18 @@ function tick() {                      // un top du moteur (0x420175 et suivante
   if (G.refresh) {                     // 0x46DBA4 : interrupteur, or ou objets changés → pages à revoir
     G.refresh = false;
     for (const a of G.actors) choosePage(a);
+    // 0x41F0C7 : les véhicules de la table sont revus aussi (ceux d'autres cartes, celui où l'on est), sauf
+    // celui dont le script tourne ou attend
+    for (const v of G.vehicles) {
+      const a = v.actor;
+      if (G.actors.includes(a) || a.resume || (G.script && G.script.ev === a)) continue;
+      const id = a.eventId; a.eventId = v.id;
+      choosePage(a);
+      a.eventId = id;
+    }
   }
+  // 0x4200FE : pendant la montée (+0x22 = 6) ou la descente (7), le héros attend, pas après pas
+  if ((h.move === 6 || h.move === 7) && h.dir === -1) tryDir(h, 0x11);
   readInput();
   h.tick++;
   if (h.tick >= h.speed) {
@@ -504,9 +524,19 @@ function tick() {                      // un top du moteur (0x420175 et suivante
     const t = step(h);
     if (t) touch(t);
     if (wasIdle && h.sub === 1 && h.dir >= 0 && h.dir <= 3) cameraStep('début');
-    if (h.sub === 1) followParty(h.dir);   // 0x420200 : un pas (ou une attente) vient de commencer
+    if (h.sub === 1) {                     // 0x420200 : un pas (ou une attente) vient de commencer
+      followParty(h.dir);
+      // 0x420240 : quand le dernier marcheur attend lui aussi, la montée (0x2F) ou la descente (0x30) est finie
+      const w = walkers(), last = w[w.length - 1];
+      if (h.move === 6 && last.dir === 0x11) boardDone();
+      else if (h.move === 7 && last.dir === 0x11) alightDone();
+    }
     if (h.x !== ox || h.y !== oy) { cameraStep('fin'); arrived = true; }
-    for (let i = 1; i < G.party.length; i++) step(G.party[i]);
+    const w = walkers();
+    for (let i = 1; i < w.length; i++) {
+      step(w[i]);
+      if (G.hero.move === 6 && w[i - 1].vis === 0x1a) w[i].face = G.hero.face;   // 0x4202AD
+    }
   }
   for (const a of G.actors) updateEvent(a);
   for (const a of allActors()) animTick(a);
@@ -557,6 +587,8 @@ async function runScript(data, page, ev, name) {
       const r = await execCommand(c, run, cmds[i + 1] || { op: 0 });
       if (r > 0) {             // choix : on saute à la commande 12 dont l'étiquette vaut r
         while (i < cmds.length && cmds[i].op !== 0 && !(cmds[i].op === 12 && cmds[i].label === r)) i++;
+      } else if (r === -9) {   // script abandonné (descente de véhicule impossible)
+        break;
       } else if (r === -1) {   // fin d'une branche : on saute à la commande 3 du niveau inférieur
         while (i < cmds.length && cmds[i].op !== 0 && !(cmds[i].op === 3 && cmds[i].level === c.level - 1)) i++;
       }
@@ -598,7 +630,7 @@ async function execCommand(c, run, next) {
       if (G.scr !== 3 && G.scr !== -1) { await transition(G.sysTrans[0], true); G.scr = 3; G.picture = null; }   // 0x41F208
       await loadMap(c.p1, c.p2, c.p3);
       await revealMap();                                      // 0x41F4B3 : la nouvelle carte apparaît aussitôt
-      run.ev = null;                                          // 0x42FE26 : l'événement n'existe plus sur la nouvelle carte
+      if (run.ev !== G.hero) run.ev = null;                   // 0x42FE26 : l'événement reste sur l'ancienne carte, sauf le véhicule où l'on est
       return 0;
     case 6: SON.play(baseName(str(c.p1)), c.p2, c.p3, false); return 0;   // musique (0x4326A2 → 0x42F898)
     case 10:                                                  // or (0x432619), borné à 100 000 000
@@ -653,6 +685,18 @@ async function execCommand(c, run, next) {
     case 46: G.flags.w3ee = s16(c.p1); return 0;              // jeu + 0x3EE : rôle à trouver ❓
     case 36: case 37: case 38: case 39:                       // blocage du joueur, voir playerLocked (0x432E95…)
       G.flags.mode = { 36: 2, 37: 3, 38: 1, 39: 0 }[c.op]; return 0;
+    case 47:                                                  // monter dans le véhicule de l'événement (0x43250A)
+      if (!ev || G.aboard) return 0;
+      closeMessage();                                         // 0x4340C4(1)
+      boardStart(ev);
+      await new Promise(r => { G.vehicleWait = r; });         // le script reprend à la fin de la montée (0x420608)
+      return 0;
+    case 48:                                                  // descendre du véhicule (0x4324CC)
+      if (!G.aboard) return 0;
+      closeMessage();
+      if (!alight()) return -9;                               // 0x4324F3 : descente impossible, le script s'arrête
+      await new Promise(r => { G.vehicleWait = r; });         // reprise à la fin de la descente (0x4206BE)
+      return 0;
     case 40:                                                  // apparence de l'équipe (0x432CDA)
       for (const a of G.party) a.graphic = c.p2 < 0x100 ? c.p2 & 63 : c.p2;
       return 0;
@@ -766,12 +810,85 @@ function partyChange(mask, mode) {
   for (let i = 0; i < 8; i++) if ((next >> i) & 1 && !order.some(a => a.charIndex === i)) {
     const a = newActor(); a.graphic = G.rpg.characters[i].graphic; a.charIndex = i; order.push(a);
   }
-  const lead = G.hero;                        // tous les membres sont replacés sur le chef, dans sa direction
+  const lead = G.aboard ? G.party[0] : G.hero;   // tous les membres sont replacés sur le chef, dans sa direction
   for (const a of order) { a.x = a.tx = lead.x; a.y = a.ty = lead.y; a.dir = -1; a.sub = 0; a.face = a.faceNext = a.drawDir = lead.face; if (a !== order[0]) a.cls = lead.cls; }
   const h0 = G.hist[0]; G.hist.fill(-1); if (order[0] === lead) G.hist[0] = h0;
-  G.party = order; G.hero = order[0]; G.partyMask = next & 0xff;
+  G.party = order; if (!G.aboard) G.hero = order[0]; G.partyMask = next & 0xff;
   G.refresh = true;                           // 0x41C7D4 : les pages des événements sont revues
 }
+// ---------- Véhicules (commandes 47, 48) ----------
+// Table jeu + 0xB496 : 10 véhicules { id = n° de l'événement, carte, acteur }, le plus récent en tête (0x421957).
+// Un véhicule garé n'est plus un événement de la carte (0x421B2F) : il reste dans la table et sur sa carte.
+// À bord, l'équipe disparaît et le véhicule devient le seul marcheur, dirigé par le joueur avec sa propre
+// classe de passage (bateaux 3, 4 ; vaisseaux 5, 6 au-dessus de tout).
+function boardStart(ev) {              // 0x421957 puis 0x432538
+  const k = G.vehicles.findIndex(v => v.actor === ev || (ev.eventId && v.id === ev.eventId));
+  if (k >= 0) G.vehicles.splice(k, 1);
+  G.actors = G.actors.filter(a => a !== ev);
+  G.vehicles.unshift({ id: 0, map: G.map.idx, actor: ev });
+  if (G.vehicles.length > 10) G.vehicles.length = 10;   // 0x4219FB : le plus ancien est oublié
+  const h = G.hero;
+  h.move = 6; tryDir(h, 0x11); h.vis = 0x1a;
+  G.flags.mode = 1;
+}
+function boardDone() {                 // 0x42051B
+  const v = G.vehicles[0].actor;
+  G.hero.sub = 0;
+  G.flags.mode = 0;
+  for (const a of G.party) a.dir = -1;
+  G.hist.fill(-1);
+  G.aboard = true; G.hero = v;
+  v.move = 5;
+  G.vehicles[0].id = v.eventId; v.eventId = 0;            // le n° passe dans la table
+  v.layer = v.cls >= 5 ? 2 : 1; v.anim = 0x12;
+  scrollFlags();                                           // 0x422128(-2, 1)
+  SON.sys(G.sysMusic, v.cls, 0);                           // 0x4209F7 : musique système n° classe du véhicule
+  const r = G.vehicleWait; G.vehicleWait = null; if (r) r();
+}
+// Descente (0x420ABE), par la commande 48 ou la touche d'action à bord. Le héros sort d'un pas devant le
+// véhicule ; un vaisseau (classe 5, 6) ne se pose que sur un sol praticable pour les classes 1 ou 2.
+function lookAt(x, y) {                // 0x41C58D : -2 case occupée, sinon la tuile de l'événement du dessous, ou -1
+  if (actorAt(x, y, 1, G.hero)) return -2;
+  const u = actorAt(x, y, 0, null);
+  return u && u.graphic >= 0x100 ? u.graphic - 0x100 : -1;
+}
+function alight() {
+  const v = G.hero, m = G.map;
+  if (v.cls === 5 || v.cls === 6) {
+    const t = lookAt(v.x, v.y);
+    if (t === -2) return false;
+    const tile = t >= 0 ? t : m.tiles[v.y * m.w + v.x];
+    if (!(((PASS_MASK[1] | PASS_MASK[2]) >> atrAt(tile)) & 1)) return false;
+  }
+  let tx = v.x + DX[v.face], ty = v.y + DY[v.face];
+  if (!G.wrap && (tx < 0 || ty < 0 || tx >= m.w || ty >= m.h)) return false;
+  tx = wrapX(tx); ty = wrapY(ty);
+  const t = lookAt(tx, ty);
+  const tile = t >= 0 ? t : m.tiles[ty * m.w + tx];
+  if (!((PASS_MASK[0] >> atrAt(tile)) & 1) || t === -2) return false;
+  for (const a of G.party) { a.x = a.tx = v.x; a.y = a.ty = v.y; a.face = a.faceNext = a.drawDir = v.face; a.dir = -1; a.sub = 0; }
+  G.hist.fill(-1);
+  G.aboard = false; G.hero = G.party[0];
+  G.actors.push(v);                                        // de nouveau garé sur la carte
+  const h = G.hero;
+  h.move = 7; tryDir(h, v.face); h.vis = 0x19;
+  v.move = 0;
+  G.flags.mode = 1;
+  return true;
+}
+function alightDone() {                // 0x42062B
+  const h = G.hero, e = G.vehicles[0], v = e.actor;
+  h.move = 5; h.sub = 0;
+  G.flags.mode = 0;
+  applyPage(v); v.eventId = e.id;                         // 0x41E206 : le véhicule redevient l'événement garé
+  for (const a of G.party) a.dir = -1;
+  G.hist.fill(-1);
+  scrollFlags();
+  SON.sys(G.sysMusic, h.cls, 0);
+  const r = G.vehicleWait; G.vehicleWait = null;
+  if (r) r(); else action(true);                           // 0x421279(1) : arrivée sur la case
+}
+
 // Commande 24 (0x432AE9) : PV et PM rendus de (100 − 25 × p2) % du maximum ; p1 = 0 toute l'équipe, sinon le
 // personnage n° p1 − 1 s'il est dans l'équipe (0x43585D). Les états ne changent pas.
 function healParty(who, p2) {
@@ -815,7 +932,7 @@ async function cmdInn(c, run) {
   if (mid || SON.playing.wav) { await waitFor({ sound: true }); SON.stopMusic(); }
   SON.restore(false);                                          // 0x435923(0)
   const lead = G.hero;                                         // 0x4356F4 : les compagnons rejoignent le chef
-  for (const a of G.party) { a.x = a.tx = lead.x; a.y = a.ty = lead.y; a.dir = -1; a.sub = 0; a.face = a.faceNext = a.drawDir = lead.face; }
+  if (!G.aboard) for (const a of G.party) { a.x = a.tx = lead.x; a.y = a.ty = lead.y; a.dir = -1; a.sub = 0; a.face = a.faceNext = a.drawDir = lead.face; }
   G.hist.fill(-1);
   G.scr = 0; showFrame();                                      // 0x417733(0) : la carte, encore dans le noir
   await screenEffect(7, [100, 100, 100, 0], true);            // puis la palette revient (teinte remise à zéro)
@@ -1653,6 +1770,7 @@ async function newGame() {
   G.picture = null; G.scr = -1;
   delete G.flags.f46a260;                    // 0x41F967 : sauvegarde libre selon l'option du projet
   G.flags.mode = 0;                          // 0x41F92A : joueur libre
+  G.vehicles = []; G.aboard = false;         // 0x41F922 : pas à bord
   await loadMap(G.rpg.start.map, G.rpg.start.x, G.rpg.start.y);
   SON.sys(G.sysMusic, G.map.music, 0);       // 0x41FD0B : musique système de la carte de départ
   cv.focus();
@@ -1678,7 +1796,13 @@ function saveData() {
     sysTrans: G.sysTrans.slice(), palStore: G.palStore.slice(), flags: G.flags,
     sysMusic: G.sysMusic.map(m => ({ ...m })), music: SON.music,
     actors: G.actors.map(a => ({ eventId: a.eventId, x: a.x, y: a.y, face: a.face, graphic: a.graphic, move: a.move, cooldown: a.cooldown })),
+    aboard: G.aboard, vehicles: G.vehicles.filter(e => e.id).map(e => vehicleState(e)),
   };
+}
+function vehicleState(e) {             // champs d'un véhicule de la table, pour les sauvegardes
+  const a = e.actor;
+  return { id: e.id, map: e.map, page: a.page, x: a.x, y: a.y, face: a.face, graphic: a.graphic, move: a.move,
+    layer: a.layer, speed: a.speed, cls: a.cls, anim: a.anim, vis: a.vis };
 }
 async function saveGame() {
   const text = JSON.stringify(saveData());
@@ -1738,10 +1862,24 @@ function originalSave(b) {
   p += 5;
   const i32 = () => { const x = v.getInt32(p, true); p += 4; return x; };
   const map = i32();
-  p += 100;                                         // [jeu + 0xB496] : table des 10 véhicules
-  const vehicle = i32();                            // jeu + 0x1DE : à bord d'un véhicule
-  if (vehicle) return null;                         // véhicules pas encore repris ⬜
-  for (let k = 0; k < 10; k++) if (v.getUint32(30 + 5 + 4 + k * 10 + 6, true)) return null;   // un véhicule existe ⬜
+  const T = p; p += 100;                            // [jeu + 0xB496] : table des 10 véhicules (u16 n°, u32 carte, u32 objet)
+  const aboard = i32();                             // jeu + 0x1DE : à bord d'un véhicule
+  // 0x424C90 : pour chaque n° non nul, l'acteur écrit par sa méthode (0x41DD6E) : partie commune (0x41C8B9) puis
+  // champs de l'événement et 4 textes (longueur sur un octet)
+  const vehicles = [];
+  for (let k = 0; k < 10; k++) {
+    const id = v.getUint16(T + k * 10, true); if (!id) continue;
+    const o = p, d = x => v.getInt32(o + x - 4, true);   // l'acteur est écrit tel quel à partir de +0x04
+    const vs = { id, map: v.getInt32(T + k * 10 + 2, true), x: d(4), y: d(8), face: d(0x1e), graphic: d(0x2a),
+      move: d(0x22), layer: d(0x3e), speed: d(0x42), cls: d(0x4a), anim: d(0x4e), vis: d(0x52) };
+    p += 4 * 5 + 2 + 4 * 16;                        // +0x04 … +0x19, puis 16 champs de +0x1A à +0x59
+    const routeLen = d(0x5a), routePtr = d(0x6a); p += 20;
+    if (routePtr) p += routeLen;                    // trajet en cours
+    p += 4; vs.page = b[p] & 3; p += 1 + 4 + 16 + 24 + 8 + 4 + 16 + 8 + 8;   // +0x72, +0x76 page, +0x77 … +0xCE
+    for (let t = 0; t < 4; t++) p += 1 + b[p];
+    if (p > b.length) return null;
+    vehicles.push(vs);
+  }
   const party = []; p += 4;                         // jeu + 0xB76E : compagnons affichés
   const n = i32();                                  // jeu + 0xB772 : taille de l'équipe
   for (let k = 0; k < n && k < 4; k++) party.push(b[p + k]);   // jeu + 0xB776 : n° des personnages, un octet chacun
@@ -1782,9 +1920,9 @@ function originalSave(b) {
   const w3f0 = v.getInt16(p, true); p += 2;          // jeu + 0x3F0 : zone de la fuite
   const mode = i32();                               // 0x46DC2C (commandes 36 à 39)
   if (p !== b.length || !party.length || chars.some(c => !c)) return null;
-  const lead = actor(party[0]);
+  const lead = aboard && vehicles.length ? vehicles[0] : actor(party[0]);   // 0x424DC5 : à bord, le véhicule mène
   return {
-    map, x: lead.x, y: lead.y, face: lead.face,
+    map, x: lead.x, y: lead.y, face: lead.face, aboard: !!(aboard && vehicles.length), vehicles,
     party: party.map(id => { const a = actor(id); return { charIndex: id, graphic: a.graphic, speed: a.speed, cls: a.cls }; }),
     chars, inventory, gold, switches, sysTrans, palStore, sysMusic, music: { name: music.file, a: music.a, b: music.b },
     flags: { zones, w3ee, w3f0, mode, f46a260: G.flags.f46a260 }, actors: [],   // 0x46A260 n'est pas dans le fichier : il reste tel quel
@@ -1799,12 +1937,21 @@ async function applySave(s) {
   G.chars = s.chars.map((c, i) => Object.assign({}, c, { magic: Uint8Array.from(c.magic), res: c.res ? Uint8Array.from(c.res) : G.chars[i].res }));
   G.party = s.party.map(p => Object.assign(newActor(), p));
   G.hero = G.party[0];
+  G.aboard = false; G.vehicles = []; G.vehicleWait = null;
+  for (const o of s.vehicles || []) {
+    const data = await eventData(o.id); if (!data) continue;
+    const a = newActor(); a.eventId = o.id; a.data = data; a.page = o.page & 3; applyPage(a);
+    Object.assign(a, { x: o.x, y: o.y, tx: o.x, ty: o.y, face: o.face, faceNext: o.face, drawDir: o.face, graphic: o.graphic,
+      move: o.move, layer: o.layer, speed: o.speed, cls: o.cls, anim: o.anim, vis: o.vis });
+    G.vehicles.push({ id: o.id, map: o.map, actor: a });
+  }
+  if (s.aboard && G.vehicles.length) { G.aboard = true; G.hero = G.vehicles[0].actor; G.hero.eventId = 0; G.hero.move = 5; }
   G.partyMask = G.party.reduce((m, a) => a.charIndex !== undefined ? m | (1 << a.charIndex) : m, 0);
   restoreMapPalette();
   if (s.sysMusic) G.sysMusic = s.sysMusic.map(m => ({ ...m }));
   await loadMap(s.map, s.x, s.y);
   if (s.music) SON.play(s.music.name, s.music.a, s.music.b, true);   // 0x41FCBF : la musique de la sauvegarde reprend
-  for (const a of G.party) { a.face = a.faceNext = a.drawDir = s.face; }
+  for (const a of walkers()) { a.face = a.faceNext = a.drawDir = s.face; }
   for (const o of s.actors) {
     const a = G.actors.find(e => e.eventId === o.eventId);
     if (a) { a.x = a.tx = o.x; a.y = a.ty = o.y; a.face = a.faceNext = a.drawDir = o.face; a.graphic = o.graphic; a.move = o.move; a.cooldown = o.cooldown; }
@@ -1907,7 +2054,7 @@ function renderGame() {
     items.push({ a, sx, sy, key: a.layer * 1e7 + (srow + 64) * 100 + order });
   };
   G.actors.forEach(a => add(a, 0));
-  G.party.forEach((a, i) => add(a, 50 - i));
+  walkers().forEach((a, i) => add(a, 50 - i));
   items.sort((p, q) => p.key - q.key);
   for (const { a, sx, sy } of items) {
     if (sx <= -32 || sy <= -32 || sx >= SCREEN_W || sy >= SCREEN_H) continue;
@@ -1969,7 +2116,13 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Escape' && G.choice && G.choice.cancel) { G.choice.sel = -1; keyWait(); return; }
   if (e.code === 'Escape') { if (G.map && !G.script && !G.wait && !G.menuOpen) G.menuReq = !G.menuReq; return; }   // 0x42EFB6 : un 2e appui annule
   if (G.choice && e.code in KEYS) { moveChoice(KEYS[e.code]); return; }
-  if (ok) { if (G.wait) keyWait(); else if (G.hero.routeMode === 0x1c && !G.menuOpen && !playerLocked()) action(false); }
+  if (ok) {
+    if (G.wait) keyWait();
+    else if (G.hero.routeMode === 0x1c && !G.menuOpen && !playerLocked()) {
+      if (G.aboard && G.hero.move !== 7) { if (!G.script && G.hero.sub === 0) alight(); }   // 0x41FEB8 : descendre
+      else action(false);
+    }
+  }
 });
 window.addEventListener('keyup', e => { if (G) G.keys.delete(e.code); });
 window.addEventListener('blur', () => { if (G) { G.keys.clear(); G.tapped.clear(); } });
@@ -2016,7 +2169,7 @@ cv.addEventListener('click', e => {
   let x = Math.floor((cx + px) / 32), y = Math.floor((cy + py) / 32);
   if (G.wrap) { x = wrapX(x); y = wrapY(y); }
   if (x < 0 || y < 0 || x >= G.map.w || y >= G.map.h) return;
-  for (const a of G.party) { a.x = a.tx = x; a.y = a.ty = y; a.dir = -1; a.sub = 0; }
+  for (const a of walkers()) { a.x = a.tx = x; a.y = a.ty = y; a.dir = -1; a.sub = 0; }
   G.hist.fill(-1);
   cameraReset();
 });

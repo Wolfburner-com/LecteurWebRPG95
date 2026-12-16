@@ -55,7 +55,7 @@
     <h2>État</h2>
     <div id="info"></div>
     <h2>Commandes</h2>
-    <div class="aide">Flèches ou pavé numérique (8 4 2 6) : marcher.<br>Entrée ou Espace : parler / examiner, faire défiler les messages, valider un choix.</div>
+    <div class="aide">Flèches ou pavé numérique (8 4 2 6) : marcher.<br>Entrée ou Espace : parler / examiner, faire défiler les messages, valider un choix.<br>Clic dans l'écran : faire défiler les messages ; clic sur une réponse : la choisir.</div>
     <h2>Scripts exécutés</h2>
     <div class="aide">Chaque script lancé, et les commandes qui ne sont pas encore reprises de l'exe (combats, magasins, musique…).</div>
     <div id="log"></div>
@@ -672,6 +672,11 @@ async function cmdChoice(c, run) {
   G.choice = null; closeMessage();
   return (c.p3 >>> ((3 - sel) * 8)) & 0xff;           // une étiquette par octet, la 1re dans l'octet de poids fort
 }
+function choiceRect() {               // fenêtre de choix, en pixels du jeu
+  ctx.font = FONT;
+  const ch = G.choice, w = Math.max(...ch.items.map(t => ctx.measureText(t).width)) + 48, h = ch.items.length * LINE_H + 16;
+  return { x: 100, y: 140, w, h };                    // arguments 0x64, 0x8C de 0x42DD9B ❓
+}
 function moveChoice(d) {
   const ch = G.choice, n = ch.items.length;
   if (d === 0) ch.sel = (ch.sel + n - 1) % n; else if (d === 2) ch.sel = (ch.sel + 1) % n;
@@ -990,8 +995,7 @@ function drawUI() {
     wrapLines(m.text, m.w - 2 * PAD_X).slice(0, 4).forEach((l, i) => drawText(l, m.x + PAD_X, m.y + PAD_Y + i * LINE_H));
   }
   if (G.choice) {
-    const ch = G.choice, w = Math.max(...ch.items.map(t => ctx.measureText(t).width)) + 48, h = ch.items.length * LINE_H + 16;
-    const x = 100, y = 140;                           // arguments 0x64, 0x8C de 0x42DD9B ❓
+    const ch = G.choice, { x, y, w, h } = choiceRect();
     drawWindow(x, y, w, h);
     ch.items.forEach((t, i) => {
       if (i === ch.sel) { ui.fillStyle = $('transp').checked ? 'rgba(255,255,255,0.3)' : '#000080'; ui.fillRect(x + 6, y + 8 + i * LINE_H - 1, w - 12, LINE_H); }
@@ -1154,10 +1158,33 @@ window.addEventListener('keydown', e => {
 });
 window.addEventListener('keyup', e => { if (G) G.keys.delete(e.code); });
 window.addEventListener('blur', () => { if (G) { G.keys.clear(); G.tapped.clear(); } });
+function screenPoint(e) {              // position de la souris en pixels du jeu (640 × 480)
+  const r = cv.getBoundingClientRect();
+  return [(e.clientX - r.left) * SCREEN_W / r.width, (e.clientY - r.top) * SCREEN_H / r.height];
+}
+function choiceAt(px, py) {            // n° de la réponse sous la souris, ou -1
+  const { x, y, w } = choiceRect(), i = Math.floor((py - (y + 8 - 1)) / LINE_H);
+  return px >= x && px < x + w && i >= 0 && i < G.choice.items.length ? i : -1;
+}
+// Ajout du lecteur (l'original ne gère que le clavier) : un clic n'importe où dans l'écran passe un message ou
+// une attente de touche ; dans un choix, un clic sur une réponse la choisit, et la souris la met en surbrillance.
+cv.addEventListener('mousemove', e => {
+  if (!G || !G.choice) return;
+  const i = choiceAt(...screenPoint(e));
+  if (i >= 0) G.choice.sel = i;
+});
 cv.addEventListener('click', e => {
-  if (!G || !G.map || !$('clickTp').checked) return;
-  const r = cv.getBoundingClientRect(), [cx, cy] = camera();
-  let x = Math.floor((cx + (e.clientX - r.left) * SCREEN_W / r.width) / 32), y = Math.floor((cy + (e.clientY - r.top) * SCREEN_H / r.height) / 32);
+  if (!G) return;
+  cv.focus();
+  if (G.choice) {
+    const i = choiceAt(...screenPoint(e));
+    if (i >= 0) { G.choice.sel = i; keyWait(); }
+    return;
+  }
+  if (G.wait) { keyWait(); return; }
+  if (G.script || !G.map || !$('clickTp').checked) return;
+  const [px, py] = screenPoint(e), [cx, cy] = camera();
+  let x = Math.floor((cx + px) / 32), y = Math.floor((cy + py) / 32);
   if (G.wrap) { x = wrapX(x); y = wrapY(y); }
   if (x < 0 || y < 0 || x >= G.map.w || y >= G.map.h) return;
   for (const a of G.party) { a.x = a.tx = x; a.y = a.ty = y; a.dir = -1; a.sub = 0; }

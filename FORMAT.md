@@ -316,7 +316,14 @@ Fichiers du dossier du jeu, chargés au démarrage :
 Types : 0 arme, 1 armure, 2 bouclier, 3 tête, 4 accessoire (= emplacement d'équipement, 0x42D11A) ✅ ; 5 objet sans effet ✅ ; effets hors combat (0x4283B1 → 0x4285E3) ✅ : 6 PV + valeur (bornés au max), 7 PM + valeur, 8 guérit le poison (bit 0 de l'état), 9 autres états (0x429B7B ⬜), 10 réveille un inconscient avec PV max × valeur % (au moins 1), 11 à 17 : + valeur à PV max, PM max, force, défense, intelligence, vitesse, chance ; ≥ 18 lance la magie n° type − 18 (parchemins), sans effet hors combat pour les magies d'attaque.
 Utilisation (0x4283B1) : message bref « nom objet STRINGS[121] » (0,5 s), puis type ≤ 5 → STRINGS[64], l'objet n'est pas consommé ; sinon l'objet est consommé et l'effet s'applique (« %s's Hp Up!!! », ou nom + STRINGS[67] si rien n'a changé, STRINGS[66] sur un inconscient).
 
-**Magie** (28 octets) : u16 type (0 attaque sur un ennemi, 1 sur tous, 2 à 10 états, 11 soin d'un allié, 12 de tous, 13 à 21 autres ❓), u16 ?, u16 coût en PM, u16 puissance, nom (20 octets).
+**Magie** (28 octets) : u16 type, u16 n° d'animation (combats, jeu + 0x4FA + n° × 100), u16 coût en PM, u16 puissance, nom (20 octets) ✅.
+
+Lancer une magie (0x428A9C ; types par la table de sauts 0x428EE3) ✅ :
+- sauf si elle vient d'un objet (dernier argument 1) : message « lanceur magie STRINGS[60] », puis muet (état bit 2) → STRINGS[61], PM insuffisants → STRINGS[62], sinon PM − coût ;
+- cible inconsciente et type ≠ 16 → STRINGS[66] ; types 1 et 12 (toute l'équipe) : test par membre ;
+- montant (0x428E09) : puissance × efficacité / 100 (efficacité = octet +0x41 + n° de la magie de la cible, 100 partout dans Wolf ; pour les attaques sur l'équipe, moins la valeur +4 de la cible), puis ± d au hasard avec d = max(1, montant / 5) ; montant ≤ 0 → nom + STRINGS[65] (sauf types 2-7, 14, 15) ;
+- 11 PV d'un allié (« %s got some Hp! », nom + STRINGS[67] si déjà au max), 12 PV de toute l'équipe (message de l'exe : « %s got some Mp! »), 13 PM d'un allié (« %s Mp is Max!!! »), 14 poison (réussite si hasard % 100 < efficacité), 15 paralysie, mutisme, confusion, sommeil (bits 1-4, 0x429B7B : STRINGS 35, 38, 41, 44, message de 1 s), 16 réveil (PV = PV max × min(puissance, 100) % + hasard(−3..3), borné à 1..max ; échec : STRINGS[47] + nom + STRINGS[48]), 20 téléportation vers une zone (carte de type 2, 0x43475F : carte mère +0x29, x +0x35, y +0x39, son wibble.wav, transition 13) parmi les « champs magiques » mémorisés (jeu + 0x326 ⬜), 21 fuite vers la zone mémorisée en jeu + 0x3F0 (commande 0x432358 ⬜) ; sinon STRINGS[64].
+- Hors combat, les types 0-10 et 17-19 ne font rien (STRINGS[64]) ; les parchemins (objets de type ≥ 18) lancent la magie n° type − 18 sans coût.
 
 **Personnage** (933 octets dans le .RPG), copié au début de la partie dans une fiche de 0xB8 octets (jeu + 0x1083E, 0x4225FA) ✅ :
 

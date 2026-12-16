@@ -463,8 +463,8 @@ function onScreen(a) {
 }
 function tick() {                      // un top du moteur (0x420175 et suivantes)
   const h = G.hero;
-  // 0x41FDCB : menu demandé par Échap, ouvert quand le héros est entre deux pas et qu'aucun script ne tourne
-  if (G.menuReq && !G.script && h.dir === -1 && h.sub === 0 && G.scr === 0) { G.menuReq = false; openMenu(); return; }
+  // 0x41FDCB : menu demandé par Échap, ouvert quand le héros est entre deux cases et qu'aucun script ne tourne
+  if (G.menuReq && !G.script && h.sub === 0 && G.scr === 0) { G.menuReq = false; G.keys.clear(); G.tapped.clear(); openMenu(); return; }
   let arrived = false;
   if (G.refresh) {                     // 0x46DBA4 : interrupteur, or ou objets changés → pages à revoir
     G.refresh = false;
@@ -1049,6 +1049,7 @@ function newChar(id) {
     state: 0,                                // +0x28 : bits des états (bit 0 poison…)
     equip: [...c.raw.subarray(0x2d8, 0x2dd)].map(b => b === 255 ? -1 : b),   // jeu + 0x10E02 + n° × 5 : arme, armure, bouclier, tête, accessoire
     magic: c.raw.slice(0x2dd, 0x2dd + 100),  // jeu + 0x10E2A + n° × 100 : niveau où chaque magie est apprise (0 = jamais)
+    res: c.raw.slice(0x341, 0x341 + 100),    // +0x41 : efficacité de chaque magie sur ce personnage, en % (0x428D86)
   };
 }
 function recalc(ch) {                        // 0x42D11A : attaque = force + arme ; défense = défense + armure + bouclier + tête
@@ -1220,8 +1221,9 @@ async function menuItems() {
     const k = await pick(w);
     closeWin(w);
     if (k < 0) return;
-    const id = ids[k], type = G.items[id].b;
-    if (type <= 5 || type >= 18) { await useItem(id, null); continue; }
+    const id = ids[k], type = G.items[id].b, mt = type >= 18 && G.magic[type - 18] ? G.magic[type - 18].a : -1;
+    // objet sans effet, ou parchemin sans allié à choisir (attaque, soin de toute l'équipe, téléportation, fuite)
+    if (type <= 5 || (type >= 18 && !(mt === 11 || (mt >= 13 && mt <= 16)))) { await useItem(id, null); continue; }
     const ch = await pickChar(false);
     closeCharWin();
     if (ch) await useItem(id, ch);
@@ -1234,10 +1236,10 @@ async function useItem(id, ch) {
   await flash(`${ch ? ch.name : leaderName()} ${it.name} ${STR(121)}`);
   if (type <= 5) { await flash(STR(64)); return; }         // objet sans effet : « rien ne se passe », il n'est pas consommé
   G.inventory[id]--;
-  if (type >= 18) {                                           // parchemin : lance la magie n° type − 18 ⬜
+  if (type >= 18) {                                           // parchemin : lance la magie n° type − 18 (0x4285B4)
     const m = G.magic[type - 18];
     if (!m || m.a <= 10 || (m.a >= 17 && m.a <= 19)) await flash(STR(64));   // magie d'attaque : rien hors combat
-    else log(`magie « ${escapeHtml(m.name)} » lancée par un objet : pas encore reprise de l'exe`);
+    else await castMagic(ch || partyChars()[0], type - 18, ch, true);
     return;
   }
   if (ch.hp <= 0 && type !== 10) { await flash(STR(66)); return; }           // inconscient : « Pas d'effet! »
@@ -1285,17 +1287,92 @@ async function menuEquip() {
   closeWin(slots); closeCharWin();
 }
 
-// Magie : liste des magies connues (lancer hors combat ⬜)
+// Magie : liste des magies connues ; hors combat, seules les magies de soin et d'état ont un effet
 async function menuMagic() {
   const ch = await pickChar(true);
   if (!ch) return;
   const ids = knownMagic(ch);
   if (!ids.length) { await notice(STR(94)); closeCharWin(); return; }
   const w = menuWin({ x: 180, y: 130, w: 240, rows: 8, paged: true, items: ids.map(i => [G.magic[i].name, String(G.magic[i].c)]) });
-  const k = await pick(w);
+  for (;;) {
+    const k = await pick(w);
+    if (k < 0) break;
+    const id = ids[k], type = G.magic[id].a;
+    if (type <= 10 || (type >= 17 && type <= 19)) { await flash(STR(64)); continue; }   // attaques et altérations : rien hors combat
+    let target = null;
+    if (type === 11 || (type >= 13 && type <= 16)) {      // un allié à choisir
+      const keep = G.charWin; G.charWin = null;
+      target = await pickChar(false);
+      closeCharWin(); G.charWin = keep;
+      if (!target) continue;
+    }
+    await castMagic(ch, id, target);
+    w.items = ids.map(i => [G.magic[i].name, String(G.magic[i].c)]);
+  }
   closeWin(w);
   closeCharWin();
-  if (k >= 0) log(`magie « ${escapeHtml(G.magic[ids[k]].name)} » hors combat : pas encore reprise de l'exe`);
+}
+// Lancer une magie hors combat (0x428A9C) : message, sceau, PM, puis l'effet selon le type (table de sauts 0x428EE3)
+async function castMagic(ch, id, t, fromItem) {
+  const m = G.magic[id], type = m.a, cost = m.c, power = m.d;
+  if (!fromItem) {                                            // lancée par un objet : ni message, ni sceau, ni PM (0x428B59)
+    await flash(`${ch.name} ${m.name} ${STR(60)}`);
+    if (ch.state & 4) { await flash(STR(61)); return; }      // muet : la magie est scellée
+    if (cost > ch.mp) { await flash(STR(62)); return; }
+    ch.mp -= cost;
+  }
+  // Montant (0x428E09) : puissance × efficacité / 100, ± un cinquième au hasard
+  const amount = tg => {
+    const r = tg.res[id];
+    let a = Math.floor(power * r / 100);
+    const d = Math.max(1, Math.floor(a / 5));
+    if (r > 0) a += Math.floor(Math.random() * (2 * d + 1)) - d;
+    return a;
+  };
+  const chance = tg => Math.floor(Math.random() * 100) < tg.res[id];
+  if (type === 12) {                                          // soin de toute l'équipe (0x42911A)
+    for (const tg of partyChars()) {
+      if (tg.hp <= 0) continue;
+      const a = amount(tg);
+      if (a <= 0) { await flash(tg.name + STR(65)); continue; }
+      const o = tg.hp; tg.hp = Math.min(tg.hp + a, tg.maxHp);
+      if (o !== tg.hp) await flash(`${tg.name} got some Mp! `);   // texte de l'exe (0x464777), bien qu'il s'agisse des PV
+    }
+    return;
+  }
+  if (t.hp <= 0 && type !== 16) { await flash(STR(66)); return; }   // 0x428DDB : inconscient
+  let a = 0;
+  if (type !== 16) {
+    a = amount(t);
+    if (a <= 0 && !(type === 14 || type === 15)) { await flash(t.name + STR(65)); return; }
+  }
+  switch (type) {
+    case 11: { const o = t.hp; t.hp = Math.min(t.hp + a, t.maxHp); await flash(o === t.hp ? t.name + STR(67) : `${t.name} got some Hp! `); break; }
+    case 13: { const o = t.mp; t.mp = Math.min(t.mp + a, t.maxMp); await flash(o === t.mp ? t.name + STR(67) : `${t.name} Mp is Max!!! `); break; }   // texte de l'exe (0x46478D)
+    case 14:                                                  // poison (0x429782)
+      if (!chance(t)) await flash(t.name + STR(65));
+      else if (!(t.state & 1)) await flash(t.name + STR(67));
+      else { t.state &= ~1; await flash(t.name + STR(32)); }
+      break;
+    case 15: {                                                // paralysie, mutisme, confusion, sommeil (0x42981D → 0x429B7B)
+      if (!chance(t)) { await flash(t.name + STR(65)); break; }
+      if (!(t.state & 0x1e)) { await flash(t.name + STR(67)); break; }
+      const lines = [[2, 35], [4, 38], [8, 41], [0x10, 44]].filter(([b]) => t.state & b).map(([, k]) => t.name + ' ' + STR(k));
+      t.state &= ~0x1e;
+      await flash(lines.join('\n'), 1);
+      break;
+    }
+    case 16:                                                  // réveil (0x429885)
+      if (t.hp > 0) { await flash(t.name + STR(67)); break; }
+      if (!chance(t)) { await flash(STR(47) + t.name + STR(48)); break; }
+      t.hp = Math.max(1, Math.min(t.maxHp, Math.floor(Math.min(power, 100) * t.maxHp / 100) + Math.floor(Math.random() * 7) - 3));
+      await flash(t.name + STR(46));
+      break;
+    case 20:                                                  // téléportation vers un champ magique mémorisé (0x43475F) ⬜
+    case 21:                                                  // fuite vers le point de retour (+0x3F0) ⬜
+      await flash(STR(64));
+      break;
+  }
 }
 
 // Ordre : on choisit deux personnages, qui échangent leur place
@@ -1370,7 +1447,7 @@ function saveData() {
     format: SAVE_FORMAT, version: 1, game: G.rpg.title,
     map: G.map.idx, x: h.x, y: h.y, face: h.face,
     party: G.party.map(a => ({ charIndex: a.charIndex, graphic: a.graphic, speed: a.speed, cls: a.cls })),
-    chars: G.chars.map(c => Object.assign({}, c, { magic: [...c.magic] })),
+    chars: G.chars.map(c => Object.assign({}, c, { magic: [...c.magic], res: [...c.res] })),
     inventory: G.inventory.slice(), gold: G.gold, switches: [...G.switches],
     sysTrans: G.sysTrans.slice(), palStore: G.palStore.slice(), flags: G.flags,
     actors: G.actors.map(a => ({ eventId: a.eventId, x: a.x, y: a.y, face: a.face, graphic: a.graphic, move: a.move, cooldown: a.cooldown })),
@@ -1429,7 +1506,7 @@ async function applySave(s) {
   G.picture = null; G.scr = 3;
   G.inventory = s.inventory.slice(); G.gold = s.gold; G.switches = new Set(s.switches);
   G.sysTrans = s.sysTrans.slice(); G.palStore = s.palStore.slice(); G.pal = s.palStore.slice(); G.flags = s.flags || {};
-  G.chars = s.chars.map(c => Object.assign({}, c, { magic: Uint8Array.from(c.magic) }));
+  G.chars = s.chars.map((c, i) => Object.assign({}, c, { magic: Uint8Array.from(c.magic), res: c.res ? Uint8Array.from(c.res) : G.chars[i].res }));
   G.party = s.party.map(p => Object.assign(newActor(), p));
   G.hero = G.party[0];
   G.partyMask = G.party.reduce((m, a) => a.charIndex !== undefined ? m | (1 << a.charIndex) : m, 0);

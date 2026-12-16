@@ -63,9 +63,26 @@ function drawBattle() {
     ctx.globalAlpha = 1;
   }
   if (b.anim) for (const l of b.anim) ctx.drawImage(l.img, l.sx, 0, 128, 128, l.x, l.y, 128, 128);
-  // Pas de teinte de palette : le décor et les monstres sont des images copiées telles quelles (0x41703B), que les
-  // effets de palette ne touchent pas sur un écran en couleurs réelles. Vérifié sur la vidéo du jeu original sous
-  // Windows 11 : un sort sur l'équipe ne change pas les couleurs du combat (❓ en 256 couleurs sous Windows 95).
+  // Teinte de palette (effets d'écran des sorts sur l'équipe, commande 29) : le décor et les monstres sont des images
+  // copiées telles quelles (0x41703B) ; sur un écran en couleurs réelles (Windows 11, vidéo du jeu original), les effets
+  // de palette ne les touchent pas, alors qu'en 256 couleurs (Windows 95) ils les teintent. Option « Couleurs 256 ».
+  if ($('pal256').checked) tintDirect();
+}
+function tintDirect() {
+  const mix = G.palMix, cur = mix ? mix.to : G.pal;
+  if (!mix && palSame(cur, PAL_ID)) return;
+  const im = ctx.getImageData(0, 0, SCREEN_W, SCREEN_H), d = im.data, cache = new Map();
+  for (let i = 0; i < d.length; i += 4) {
+    const key = d[i] | (d[i + 1] << 8) | (d[i + 2] << 16);
+    let o = cache.get(key);
+    if (!o) {
+      o = palColor(cur, d[i], d[i + 1], d[i + 2]);
+      if (mix) { const f = palColor(mix.from, d[i], d[i + 1], d[i + 2]); o = o.map((x, j) => f[j] + Math.trunc((x - f[j]) / mix.n) * mix.k); }
+      cache.set(key, o);
+    }
+    d[i] = o[0]; d[i + 1] = o[1]; d[i + 2] = o[2];
+  }
+  ctx.putImageData(im, 0, 0);
 }
 // Fenêtre de l'équipe (20, 362, 600 × 100) : en-têtes Name / Hp / Mp / Status soulignés, « * » devant le personnage
 // qui choisit, PV et PM, état en gris. Positions relevées sur la vidéo du jeu original.

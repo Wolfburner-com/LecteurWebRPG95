@@ -361,32 +361,33 @@ System (0x423709(4)) : Save Game, Load Game, Screen Mode, Version, Exit.
 
 **Sauvegarde** : menu System → Save Game, ou commande 52 avec p1 ∉ {11, 12} (0x432F43) → boîte « Save game » de Windows (0x4247E5, `*.sav`) → écriture 0x424576. Wolf a 8 points de sauvegarde (p1 = 0).
 
-Fichier .sav de l'original (0x424576) ✅ pour l'ordre, ⬜ pour le contenu des blocs : c'est une copie brute de structures du moteur.
+Fichier .sav de l'original (0x424576) ✅, vérifié sur une sauvegarde de Wolf (7 367 octets, lue jusqu'au dernier octet) : c'est une copie brute de structures du moteur. Les événements de la carte n'y sont pas : ils repartent de leur état initial au chargement.
 
 | Taille | Source | Contenu |
 |---|---|---|
 | 30 | 0x461D90 | « RPGMakr95 » (le chargement refuse un autre en-tête : « This is an old save game ») |
 | 5 | 0x461DAE | version « 1.23 » |
 | 4 | 0x46A5E4 | n° de la carte |
-| 100 | [jeu + 0xB496] | ⬜ |
-| 4 | jeu + 0x1DE | ⬜ |
-| variable | 10 objets en [jeu + 0xB496] + n° × 10 + 6 | chacun écrit par sa propre méthode (vtable + 4) ⬜ |
-| 16 | jeu + 0xB76E | ⬜ (+0xB772 = taille de l'équipe) |
-| 0x370 | [jeu + 0x3036] | ⬜ |
-| 0x1140 | jeu + 0x1080E | fiches des personnages (0x1083E…) et équipement (0x10E02), magies (0x10E2A) |
+| 100 | [jeu + 0xB496] | table des 10 véhicules, 10 octets chacun, pointeur de l'objet en +6 ⬜ |
+| 4 | jeu + 0x1DE | à bord d'un véhicule (commandes 47, 48) ⬜ |
+| variable | objets des véhicules | chacun écrit par sa propre méthode (vtable + 4), absents si le pointeur est nul ⬜ |
+| 16 | jeu + 0xB76E | u32 compagnons affichés, u32 taille de l'équipe (+0xB772), puis n° des personnages de l'équipe, un octet chacun (+0xB776) |
+| 0x370 | [jeu + 0x3036] | 8 acteurs de 0x6E octets (structure « Moteur : déplacements »), un par personnage, dans l'ordre du .RPG ; celui du 1er membre de l'équipe porte la position (+4, +8) et la direction (+0x1E) du héros |
+| 0x1140 | jeu + 0x1080E | +0x30 : 8 fiches de 0xB8 octets, l'équipe d'abord, n° du personnage en +0xAF ; +0x5F4 (jeu + 0x10E02) : équipement, 5 octets par n° de personnage ; +0x61C (jeu + 0x10E2A) : niveaux d'apprentissage des magies, 100 octets par n° |
 | 200 | [jeu + 0x10DFE] | inventaire (100 × u16) |
 | 4 | jeu + 0x11176 | or |
-| 128 | 0x46DBA8 | interrupteurs (1024 bits) |
-| 12 × (12 + ligne) | 0x46EB0C | 12 blocs de 12 octets, chacun suivi d'un texte « %s\n » (musiques ?) ⬜ |
-| 12 + ligne | 0x46EB9C | idem ⬜ |
-| 12 | 0x46EBB4 | ⬜ |
+| 128 | 0x46DBA8 | interrupteurs (bit n & 7 de l'octet n >> 3) |
+| 12 × (12 + ligne) | 0x46EB0C | 12 blocs de 12 octets, chacun suivi d'un nom de fichier et d'un saut de ligne : musiques et bruitages système (« No Music », NOSOUND.WAV, wbattla1.mid…) ⬜ |
+| 12 + ligne | 0x46EB9C | idem : musique en cours (Wolf : Happytown.mid) ⬜ |
+| 12 | 0x46EBB4 | transitions système |
 | 4 | [0x46EBC8] + 0x800 | teinte de l'écran (commande 29) |
 | 0x400 | palette | 256 couleurs de l'écran |
-| 0xCA | jeu + 0x326 | ⬜ |
-| 2 | jeu + 0x3F0 | ⬜ |
-| 4 | 0x46DC2C | ⬜ |
+| 0xCA | jeu + 0x326 | 100 champs magiques (u16), puis le mot +0x3EE (commande 46) |
+| 2 | jeu + 0x3F0 | zone de la fuite (commande 34) |
+| 4 | 0x46DC2C | commandes 36 à 39 |
 
-Le lecteur écrit son propre format (JSON « lecteur-web-rpg95 », extension .sav) avec ces informations ; il reconnaît un .sav de l'original à son en-tête mais ne sait pas encore le lire ⬜.
+Le lecteur lit ces fichiers (sauf avec un véhicule ⬜) et les convertit dans son propre état.
+Le lecteur écrit son propre format (JSON « lecteur-web-rpg95 », extension .sav) avec ces informations.
 
 ## Installeur (pour mémoire)
 

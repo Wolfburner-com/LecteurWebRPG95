@@ -37,10 +37,10 @@ Langue du projet, des commentaires et de l'interface : **français**.
   - [x] touche d'action et arrivée sur une case (0x421279)
   - [x] fenêtres transparentes ou Windows 95 (option du projet), transitions d'écran, compagnons
   - [x] effets d'écran de la commande 29 (éclairs, tremblements, palette)
-- [ ] Étape 3 : menus, inventaire, sauvegarde
+- [x] Étape 3 : menus, inventaire, sauvegarde
   - [x] menu Échap : Objets (effets hors combat), Équipement, Status, Ordre, liste des magies, System
   - [x] écran d'accueil Nouveau / Charger, sauvegarde et chargement (format du lecteur)
-  - [ ] lire les .sav du jeu original
+  - [x] lire les .sav du jeu original (sauf à bord d'un véhicule)
   - [x] magies hors combat (soins, états, réveil) et parchemins
   - [x] téléportation et fuite (champs magiques, commandes 34 et 45), objets de type 9
 - [ ] Étape 4 : combats (formules exactes reprises de l'exe)

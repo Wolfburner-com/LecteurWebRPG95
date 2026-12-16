@@ -1536,16 +1536,71 @@ async function loadGame() {
   const file = await chooseFile();
   if (!file) return false;
   const bytes = new Uint8Array(await file.arrayBuffer());
-  if (RPG95.cstr(bytes.subarray(0, 30)) === 'RPGMakr95') {   // sauvegarde du jeu original (en-tête de 0x424576)
-    await notice('Sauvegarde du jeu original : pas encore lisible par le lecteur.');
-    return false;
-  }
   let s;
+  if (RPG95.cstr(bytes.subarray(0, 30)) === 'RPGMakr95') {   // sauvegarde du jeu original (en-tête de 0x424576)
+    try { s = originalSave(bytes); } catch (e) { console.error(e); s = null; }
+    if (!s) { await notice("Can't read this file!!!"); return false; }
+    await applySave(s);
+    return true;
+  }
   try { s = JSON.parse(RPG95.dec.decode(bytes)); } catch (e) { s = null; }
   if (!s || s.format !== SAVE_FORMAT) { await notice("Can't read this file!!!"); return false; }   // 0x424AE9
   if (s.game !== G.rpg.title) { await notice('Cette sauvegarde est celle d\'un autre jeu.'); return false; }
   await applySave(s);
   return true;
+}
+// Sauvegarde du jeu original (écrite par 0x424576, relue par 0x424957) → état du lecteur.
+// Copie brute des structures du moteur, dans cet ordre (voir FORMAT.md) ; les événements de la carte n'y sont pas.
+function originalSave(b) {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  let p = 30;
+  if (RPG95.cstr(b.subarray(p, p + 5)) !== '1.23') return null;   // 0x461DAE
+  p += 5;
+  const i32 = () => { const x = v.getInt32(p, true); p += 4; return x; };
+  const map = i32();
+  p += 100;                                         // [jeu + 0xB496] : table des 10 véhicules
+  const vehicle = i32();                            // jeu + 0x1DE : à bord d'un véhicule
+  if (vehicle) return null;                         // véhicules pas encore repris ⬜
+  for (let k = 0; k < 10; k++) if (v.getUint32(30 + 5 + 4 + k * 10 + 6, true)) return null;   // un véhicule existe ⬜
+  const party = []; p += 4;                         // jeu + 0xB76E : compagnons affichés
+  const n = i32();                                  // jeu + 0xB772 : taille de l'équipe
+  for (let k = 0; k < n && k < 4; k++) party.push(b[p + k]);   // jeu + 0xB776 : n° des personnages, un octet chacun
+  p += 8;
+  const A = p; p += 0x370;                          // [jeu + 0x3036] : 8 acteurs de 0x6E octets, un par personnage
+  const actor = id => { const o = A + id * 0x6e, g = k => v.getInt32(o + k, true);
+    return { x: g(4), y: g(8), face: g(0x1e), graphic: g(0x2a), speed: g(0x42), cls: g(0x4a) }; };
+  const C = p; p += 0x1140;                         // jeu + 0x1080E
+  const chars = [];
+  for (let k = 0; k < 8; k++) {                     // fiches 0x1083E, l'équipe d'abord ; n° du personnage en +0xAF
+    const o = C + 0x30 + k * 0xb8, h = x => v.getInt16(o + x, true), id = b[o + 0xaf];
+    if (id > 7) return null;
+    const base = G.chars[id];
+    chars[id] = Object.assign({}, base, {
+      level: h(0), hp: h(2), maxHp: h(6), mp: h(0xa), maxMp: h(0xc), def: h(0xe), pw: h(0x10), speed: h(0x12),
+      int: h(0x14), luck: h(0x16), dfn: h(0x18), atk: h(0x1a), exp: v.getInt32(o + 0x1e, true), state: h(0x28),
+      res: b.slice(o + 0x41, o + 0x41 + 100),
+      equip: [...b.subarray(C + 0x5f4 + id * 5, C + 0x5f4 + id * 5 + 5)].map(x => x === 255 ? -1 : x),   // jeu + 0x10E02
+      magic: b.slice(C + 0x61c + id * 100, C + 0x61c + id * 100 + 100),                                  // jeu + 0x10E2A
+    });
+  }
+  const inventory = []; for (let k = 0; k < 100; k++) inventory.push(v.getUint16(p + k * 2, true)); p += 200;
+  const gold = i32();
+  const switches = []; for (let k = 0; k < 1024; k++) if (b[p + (k >> 3)] >> (k & 7) & 1) switches.push(k); p += 128;
+  for (let k = 0; k < 13; k++) { p += 12; while (p < b.length && b[p] !== 10) p++; p++; }   // 0x46EB0C, 0x46EB9C : musiques et bruitages (étape 5)
+  const sysTrans = [i32(), i32(), i32()];           // 0x46EBB4
+  const palStore = [...b.subarray(p, p + 4)]; p += 4 + 0x400;   // teinte (commande 29), puis la palette, recalculée
+  const zones = []; for (let k = 0; k < 100; k++) { const z = v.getInt16(p + k * 2, true); if (z > 0) zones.push(z); }
+  const w3ee = v.getInt16(p + 200, true); p += 0xca;   // jeu + 0x326 : champs magiques, puis jeu + 0x3EE
+  const w3f0 = v.getInt16(p, true); p += 2;          // jeu + 0x3F0 : zone de la fuite
+  const mode = i32();                               // 0x46DC2C (commandes 36 à 39)
+  if (p !== b.length || !party.length || chars.some(c => !c)) return null;
+  const lead = actor(party[0]);
+  return {
+    map, x: lead.x, y: lead.y, face: lead.face,
+    party: party.map(id => { const a = actor(id); return { charIndex: id, graphic: a.graphic, speed: a.speed, cls: a.cls }; }),
+    chars, inventory, gold, switches, sysTrans, palStore,
+    flags: { zones, w3ee, w3f0, mode }, actors: [],
+  };
 }
 async function applySave(s) {
   closeMessage();

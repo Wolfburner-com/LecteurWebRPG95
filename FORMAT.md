@@ -302,6 +302,7 @@ Le jeu affiche en 256 couleurs. La palette de l'écran est celle de **CHARA.BMP*
 - Image avec le bit 2 (fond noir, 0x430FD7) : palette vers le noir en fondu (0x432042(5)) si l'écran était en état 0 ou 1, écran effacé, puis **la palette de l'image** est chargée telle quelle (0x41752E(…, 1)). Au retour à la carte (états 2 et -2 dans 0x41F4CD, ou commande 31 en état 2), fondu vers le noir puis palette de CHARA.BMP rechargée et teinte mémorisée remise (0x4352A6(1)).
 - Téléportation : la nouvelle carte est révélée à la fin de la téléportation elle-même (0x41F4B3), sauf si aucune carte n'était chargée (0x46A5E4 = -1, début de partie).
 - Transition « carte » de Wolf (n° 5, store horizontal) visible sur la vidéo : une ligne sur 16 toutes les ~60 ms (y = 160 puis y = 340 quatre étapes plus tard).
+- Orage de l'intro avec le son (intro.mp4) ✅ : Thunder.wav démarre avec l'éclair, dont le sommet arrive ~0,15 s après le début du son (11,25 → 11,40 s), et le second éclair suit le premier de 1,67 s (lecteur : 1,66 s) ; plus loin, l'éclair qui précède Thunder2.wav a son sommet juste avant le son (22,03 / 22,00 s), le bruitage étant joué après l'effet. Même enchaînement dans le lecteur.
 Autres appels : 0x432042 (palette vers le noir, utilisé au retour à la carte depuis l'état 2 / -2), 0x431818 (retour à 100 % en fondu après l'auberge), 0x42CA01 (éclair rouge en combat).
 - **Touche d'action** (Entrée, Espace) : 0x421279, voir « Scripts ».
 

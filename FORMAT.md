@@ -184,7 +184,7 @@ Après l'en-tête (offset 0x88), dans l'ordre ✅ (les 727 fichiers de Wolf se l
 | 30 | fin de la partie, retour au titre (0x432EE7) |
 | 31 | retour à la carte après une image, transition n° p1 (0x431455), voir « Écran » |
 | 33, 35 | trajet n° p1 (chaînes de fin de fichier) imposé au héros (33) ou à l'événement (35) ; les codes de visibilité en tête sont appliqués tout de suite (0x41D1F2) |
-| 34, 46 | mots +0x3F0, +0x3EE := p1 ⬜ rôle |
+| 46 | mot +0x3EE := p1 ⬜ rôle |
 | 36, 37, 38, 39 | 0x46DC2C := 2, 3 (et 0x461D8C := événement), 1, 0 ⬜ rôle |
 | 40 | apparence de l'équipe : p2 (< 0x100 : personnage p2 & 63 ; sinon tuile) |
 | 41, 43 | lenteur de l'équipe (41) ou de l'événement (43) : tirage ajouté (p3 bit 0) ou affecté, bornée à 1..20 |

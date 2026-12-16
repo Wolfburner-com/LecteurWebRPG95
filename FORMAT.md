@@ -401,6 +401,21 @@ Le lecteur écrit son propre format (JSON « lecteur-web-rpg95 », extension .sa
 
 **Début et fin** (0x434332) : rien si le groupe est vide ; jeu + 0xB79E := 1 (en combat) ; le menu se ferme ; musique de combat (bloc système 0x46EB60) ; éclair blanc à 200 % (0x419A79) ; transition système n° 1 vers le noir, puis la carte s'efface ; préparation 0x422B13 (fenêtres : message 456 × 92 en (92, 10) ; équipe 600 × 100 en (20, 362), colonnes « Name », PV, PM, « Status » ; commandes ⬜) ; boucle de messages Windows jusqu'à la fin (0x423EE2 / 0x423F48 = 2, jeu + 0x86, ou téléportation jeu + 0x125B6) ⬜ ; transition système n° 2 (13 après une téléportation) ; les personnages à PV < 0 ont leur état remis à 0 ⬜.
 
+**Rencontres aléatoires** (0x420D28, appelée après chaque pas par 0x4204D7) ✅ :
+- Couche des zones (0x41F584, au chargement de la carte) : chaque case reçoit le n° de la carte, puis chaque zone fille (liste : première fille en +0x2F de l'en-tête de la carte, suivante en +0x2D ; seules les zones de type 2 comptent) écrit son n° sur son rectangle x +0x1D, y +0x21, largeur +0x25, hauteur +0x27 (borné à la carte). Une zone plus loin dans la liste recouvre les précédentes.
+- Table des rencontres : en-tête de la carte ou de la zone, +0x3D : 10 × u16, bits 0-8 = n° du groupe (1 = premier de EPARTY), bits 9-15 = fréquence (en pas).
+- À chaque pas : compteur jeu + 0xAA + 1 (borné à 10 000). Rien si la classe de passage du héros est ≥ 5 (véhicules) ou s'il est dirigé autrement (+0x22 = 7). Si la zone de la case a changé : compteur := 0, zone retenue (jeu + 0xA6), pas de combat.
+- Sinon les 10 entrées sont parcourues dans un ordre mélangé (10 échanges au hasard) ; pour chacune avec groupe et fréquence : seuil = fréquence ± hasard(d) avec d = max(1, fréquence / 10), doublé si la classe du héros est 1 ou 2 ; si seuil ≤ compteur et si le terrain du groupe (u16 +2 de EPARTY) est égal à l'ATR de la tuile sous le héros (0x46A604), combat contre ce groupe avec jeu + 0x322 := 0, compteur := 0.
+
+**Écran de combat**, d'après la vidéo de l'utilisateur (Wolf, groupe 0 sur bg05, fenêtres à la Windows 95 car le jeu tournait en fenêtre) :
+- Début : la carte se referme en rectangle vers le centre (transition n° 12 = système n° 1), puis ~3,5 s de noir, puis le décor et les monstres apparaissent d'un coup.
+- Message en haut : « A l'attaque! » (STRINGS 70) au début, « Dépéche toi. » au début des tours suivants.
+- Commandes (fenêtre ~476 × 100 en (20, 278), au-dessus de celle de l'équipe) : Attaque, Magie, Objets, Fuite, Auto Battle. Choix de la cible : petite liste des monstres vivants, triés de gauche à droite, posée sur la ligne « Attaque ».
+- Équipe en bas : en-têtes Name / Hp / Mp / Status, puis « * » devant le personnage qui choisit, nom, « PV/ PVmax », « PM/ PMmax », état (« Normal », en gris).
+- Pendant les actions, la fenêtre des commandes disparaît ; chaque action affiche un message d'environ 1 s : « WolfburnerAttack », « Goblin 15 degats causés. », « Capitaine Goblin hit!! », « Wolfburneresquive l'attaque. », « Goblins'est mis en position de defense. », « Wolfburner 6 dommages reçus. », « Goblinest battu. » (le monstre disparaît), « Goblins'est echappé. » (le monstre disparaît), « WolfburnerEchappé. ». Les PV de l'équipe sont mis à jour à chaque coup.
+- Objets sans objet utilisable : fenêtre d'une ligne « Tu n'as aucun objet utilisable en combat » (la Potion de guérison de l'inventaire n'est pas comptée ⬜).
+- Fuite réussie : noir, puis la carte réapparaît en rectangle qui s'ouvre depuis le centre ❓ (transition système n° 2 = 14 attendue).
+
 ## Installeur (pour mémoire)
 
 - InstallShield 3 : `_SETUP.1` et `_SETUP.LIB` sont des archives `13 5D 65 8C`, compressées en PKWARE DCL implode (`tools/blast.py`, `tools/is3x.py`).

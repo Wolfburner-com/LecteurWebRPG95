@@ -31,3 +31,7 @@ Thumbs.db
 # Captures du jeu original (vidéos, images) : comparaison locale seulement
 captures/
 *.mp4
+
+# Banques d instruments de Windows (gm.dls) : jamais dans le dépôt
+*.dls
+*.DLS

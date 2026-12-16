@@ -215,6 +215,183 @@ const SON = (() => {
     stop() { clearInterval(this.timer); this.synth.kill(); }
   }
 
+  // ---------- Banques d'instruments : DLS (gm.dls de Windows) et SoundFont 2 ----------
+  // Une banque = des instruments (banque MIDI, programme, percussions) faits de régions : plage de notes et de
+  // vélocités, échantillon (mono, fréquence, boucle), note de référence, accord, volume, panoramique, enveloppe.
+  let bank = null;
+  const tc2s = tc => tc <= -32768 ? 0 : Math.pow(2, tc / 1200);          // timecents → secondes
+  function fourcc(d, p) { return String.fromCharCode(d[p], d[p + 1], d[p + 2], d[p + 3]); }
+  function* riff(d, v, s, e) {                                          // morceaux RIFF entre s et e
+    for (let p = s; p + 8 <= e;) {
+      const id = fourcc(d, p), sz = v.getUint32(p + 4, true);
+      if (id === 'LIST' || id === 'RIFF') yield { id: fourcc(d, p + 8), s: p + 12, e: Math.min(e, p + 8 + sz), list: true };
+      else yield { id, s: p + 8, e: Math.min(e, p + 8 + sz), list: false };
+      p += 8 + sz + (sz & 1);
+    }
+  }
+  const presetKey = (drum, msb, prog) => (drum ? 128 : msb & 127) * 128 + prog;
+
+  // DLS niveau 1 (Microsoft gm.dls) : 'lins' → 'ins ' (insh, lrgn → rgn (rgnh, wsmp, wlnk, lart), lart) ; 'ptbl' + 'wvpl'
+  function parseDLS(buf) {
+    const d = new Uint8Array(buf), v = new DataView(buf);
+    if (fourcc(d, 0) !== 'RIFF' || fourcc(d, 8) !== 'DLS ') return null;
+    let lins = null, ptbl = null, wvpl = null;
+    for (const c of riff(d, v, 12, d.length)) { if (c.id === 'lins') lins = c; else if (c.id === 'ptbl') ptbl = c; else if (c.id === 'wvpl') wvpl = c; }
+    if (!lins || !ptbl || !wvpl) return null;
+    const cues = [], cb = v.getUint32(ptbl.s, true), n = v.getUint32(ptbl.s + 4, true);
+    for (let i = 0; i < n; i++) cues.push(v.getUint32(ptbl.s + cb + 4 * i, true));
+    const wsmp = s => {                                                  // note de référence, accord, gain, boucle
+      const cbs = v.getUint32(s, true), w = { root: v.getUint16(s + 4, true), fine: v.getInt16(s + 6, true), gain: v.getInt32(s + 8, true) / 655360, loop: null };
+      if (v.getUint32(s + 16, true) > 0) { const l = s + cbs; w.loop = [v.getUint32(l + 8, true), v.getUint32(l + 8, true) + v.getUint32(l + 12, true)]; }
+      return w;
+    };
+    const waves = new Map();
+    const wave = i => {                                                  // échantillon n° i de la table
+      if (waves.has(i)) return waves.get(i);
+      const p = wvpl.s + cues[i];                                        // « LIST » de taille, puis « wave »
+      let fmt = null, data = null, ws = null;
+      for (const c of riff(d, v, p + 12, p + 8 + v.getUint32(p + 4, true))) {
+        if (c.id === 'fmt ') fmt = { tag: v.getUint16(c.s, true), ch: v.getUint16(c.s + 2, true), rate: v.getUint32(c.s + 4, true), bits: v.getUint16(c.s + 14, true) };
+        else if (c.id === 'data') data = c; else if (c.id === 'wsmp') ws = wsmp(c.s);
+      }
+      let smp = null;
+      if (fmt && data && fmt.tag === 1) {
+        const step = fmt.ch * fmt.bits / 8, len = Math.floor((data.e - data.s) / step), f = new Float32Array(len);
+        for (let k = 0; k < len; k++) f[k] = fmt.bits === 16 ? v.getInt16(data.s + k * step, true) / 32768 : (d[data.s + k * step] - 128) / 128;
+        smp = { data: f, rate: fmt.rate, ws };
+      }
+      waves.set(i, smp); return smp;
+    };
+    // Articulation : connexions source → destination ; seules les valeurs fixes, et la note ou la vélocité vers les
+    // durées de l'enveloppe de volume, sont reprises (pas de vibrato ni d'enveloppe de hauteur)
+    const art = (c, a) => {
+      for (const x of riff(d, v, c.s, c.e)) if (x.id === 'art1' || x.id === 'art2') {
+        const cbs = v.getUint32(x.s, true), k = v.getUint32(x.s + 4, true);
+        for (let i = 0; i < k; i++) {
+          const q = x.s + cbs + 12 * i, src = v.getUint16(q, true), ctl = v.getUint16(q + 2, true), dst = v.getUint16(q + 4, true), sc = v.getInt32(q + 8, true);
+          if (ctl) continue;
+          if (src === 0) a.fix[dst] = sc;
+          else if (src === 3 || src === 2) a.mod.push([src, dst, sc]);   // note (3) ou vélocité (2) → durée
+        }
+      }
+      return a;
+    };
+    const presets = new Map();
+    for (const ins of riff(d, v, lins.s, lins.e)) if (ins.id === 'ins ') {
+      let head = null, ia = { fix: {}, mod: [] };
+      const regs = [];
+      for (const c of riff(d, v, ins.s, ins.e)) {
+        if (c.id === 'insh') head = { bank: v.getUint32(c.s + 4, true), prog: v.getUint32(c.s + 8, true) };
+        else if (c.id === 'lart' || c.id === 'lar2') art(c, ia);
+        else if (c.id === 'lrgn') for (const r of riff(d, v, c.s, c.e)) if (r.id === 'rgn ' || r.id === 'rgn2') {
+          const g = { ra: null };
+          for (const x of riff(d, v, r.s, r.e)) {
+            if (x.id === 'rgnh') { g.kl = v.getUint16(x.s, true); g.kh = v.getUint16(x.s + 2, true); g.vl = v.getUint16(x.s + 4, true); g.vh = v.getUint16(x.s + 6, true); g.group = v.getUint16(x.s + 10, true); }
+            else if (x.id === 'wsmp') g.ws = wsmp(x.s);
+            else if (x.id === 'wlnk') g.wave = v.getUint32(x.s + 8, true);
+            else if (x.id === 'lart' || x.id === 'lar2') g.ra = art(x, { fix: {}, mod: [] });
+          }
+          regs.push(g);
+        }
+      }
+      if (!head) continue;
+      const out = [];
+      for (const g of regs) {
+        const smp = wave(g.wave);
+        if (!smp) continue;
+        const ws = g.ws || smp.ws || { root: 60, fine: 0, gain: 0, loop: null }, a = g.ra || ia, f = a.fix;
+        const val = (dst, def) => f[dst] !== undefined ? f[dst] : def;
+        out.push({
+          kl: g.kl, kh: g.kh, vl: g.vl, vh: g.vh, group: g.group || 0, smp, root: ws.root, loop: ws.loop,
+          tune: ws.fine + val(3, 0) / 65536, scale: 1,
+          gain: Math.pow(10, (ws.gain + val(1, 0) / 655360) / 20),
+          pan: Math.max(-1, Math.min(1, val(4, 0) / 65536 / 500)),
+          tc: { delay: val(0x20b, -0x80000000) / 65536, attack: val(0x206, -0x80000000) / 65536, hold: val(0x20c, -0x80000000) / 65536,
+                decay: val(0x207, -0x80000000) / 65536, release: val(0x209, -0x80000000) / 65536 },
+          sustain: f[0x20a] !== undefined ? Math.max(0, Math.min(1, f[0x20a] / 65536 / 1000)) : 1,
+          mod: a.mod, dbRange: 96,
+        });
+      }
+      const drum = !!(head.bank & 0x80000000);
+      presets.set(presetKey(drum, (head.bank >> 8) & 127, head.prog & 127), out);
+    }
+    return { presets, kind: 'DLS' };
+  }
+
+  // SoundFont 2 : sdta/smpl (16 bits) ; pdta : phdr, pbag, pgen, inst, ibag, igen, shdr. Les générateurs d'un préréglage
+  // s'ajoutent à ceux de l'instrument (zones globales comprises).
+  function parseSF2(buf) {
+    const d = new Uint8Array(buf), v = new DataView(buf);
+    if (fourcc(d, 0) !== 'RIFF' || fourcc(d, 8) !== 'sfbk') return null;
+    let smpl = null; const P = {};
+    for (const c of riff(d, v, 12, d.length)) {
+      if (c.id === 'sdta') for (const x of riff(d, v, c.s, c.e)) { if (x.id === 'smpl') smpl = x; }
+      if (c.id === 'pdta') for (const x of riff(d, v, c.s, c.e)) P[x.id] = x;
+    }
+    if (!smpl || !P.phdr) return null;
+    const recs = (c, size) => { const a = []; for (let p = c.s; p + size <= c.e; p += size) a.push(p); return a; };
+    const phdr = recs(P.phdr, 38).map(p => ({ prog: v.getUint16(p + 20, true), bank: v.getUint16(p + 22, true), bag: v.getUint16(p + 24, true) }));
+    const pbag = recs(P.pbag, 4).map(p => v.getUint16(p, true)), ibag = recs(P.ibag, 4).map(p => v.getUint16(p, true));
+    const gen = c => recs(c, 4).map(p => [v.getUint16(p, true), v.getInt16(p + 2, true), d[p + 2], d[p + 3]]);
+    const pgen = gen(P.pgen), igen = gen(P.igen);
+    const inst = recs(P.inst, 22).map(p => v.getUint16(p + 20, true));
+    const shdr = recs(P.shdr, 46).map(p => ({ start: v.getUint32(p + 20, true), end: v.getUint32(p + 24, true), ls: v.getUint32(p + 28, true), le: v.getUint32(p + 32, true),
+      rate: v.getUint32(p + 36, true), root: d[p + 40], corr: v.getInt8(p + 41), type: v.getUint16(p + 44, true) }));
+    const cache = new Map();
+    const sampleData = (i, s0, s1) => {
+      const k = i + ':' + s0 + ':' + s1;
+      if (!cache.has(k)) { const f = new Float32Array(Math.max(0, s1 - s0)); for (let j = 0; j < f.length; j++) f[j] = v.getInt16(smpl.s + (s0 + j) * 2, true) / 32768; cache.set(k, { data: f, rate: shdr[i].rate }); }
+      return cache.get(k);
+    };
+    const zones = (bagIdx, bagEnd, bags, gens) => {                    // zones d'un préréglage ou d'un instrument
+      const out = []; let glob = null;
+      for (let b = bagIdx; b < bagEnd; b++) {
+        const z = {};
+        for (let g = bags[b]; g < bags[b + 1]; g++) { const [op, val, lo, hi] = gens[g]; z[op] = (op === 43 || op === 44) ? [lo, hi] : val; }
+        if (!(41 in z) && !(53 in z)) { if (b === bagIdx) glob = z; continue; }
+        out.push(z);
+      }
+      return { glob: glob || {}, zones: out };
+    };
+    const presets = new Map();
+    for (let i = 0; i + 1 < phdr.length; i++) {
+      const ph = phdr[i], pz = zones(ph.bag, phdr[i + 1].bag, pbag, pgen), regs = [];
+      for (const z of pz.zones) {
+        const pg = Object.assign({}, pz.glob, z), ii = pg[41];
+        if (ii === undefined || ii + 1 >= inst.length) continue;
+        const iz = zones(inst[ii], inst[ii + 1], ibag, igen);
+        for (const zz of iz.zones) {
+          const g = Object.assign({}, iz.glob, zz), si = g[53];
+          if (si === undefined || !shdr[si]) continue;
+          const kr = g[43] || [0, 127], vr = g[44] || [0, 127], pkr = pg[43] || [0, 127], pvr = pg[44] || [0, 127];
+          const kl = Math.max(kr[0], pkr[0]), kh = Math.min(kr[1], pkr[1]), vl = Math.max(vr[0], pvr[0]), vh = Math.min(vr[1], pvr[1]);
+          if (kl > kh || vl > vh) continue;
+          const add = (op, def = 0) => (g[op] ?? def) + (op === 43 || op === 44 ? 0 : (pg[op] ?? 0));
+          const sh = shdr[si];
+          const s0 = sh.start + (g[0] || 0) + 32768 * (g[4] || 0), s1 = sh.end + (g[1] || 0) + 32768 * (g[12] || 0);
+          const ls = sh.ls + (g[2] || 0) + 32768 * (g[45] || 0) - s0, le = sh.le + (g[3] || 0) + 32768 * (g[50] || 0) - s0;
+          const mode = (g[54] || 0) & 3;
+          regs.push({
+            kl, kh, vl, vh, group: g[57] || 0, smp: sampleData(si, s0, s1),
+            root: (g[58] !== undefined && g[58] >= 0) ? g[58] : sh.root, loop: (mode === 1 || mode === 3) && le > ls ? [ls, le] : null,
+            tune: add(51) * 100 + add(52) + sh.corr, scale: (g[56] ?? 100) / 100,
+            gain: Math.pow(10, -0.4 * add(48) / 200),                     // atténuation en centibels (× 0,4 comme les synthés courants)
+            pan: Math.max(-1, Math.min(1, add(17) / 500)),
+            tc: { delay: add(33, -12000), attack: add(34, -12000), hold: add(35, -12000), decay: add(36, -12000), release: add(38, -12000) },
+            sustain: Math.pow(10, -Math.max(0, add(37)) / 200), mod: [], dbRange: 100,
+          });
+        }
+      }
+      presets.set(presetKey(ph.bank === 128, ph.bank, ph.prog), regs);
+    }
+    return { presets, kind: 'SF2' };
+  }
+  function parseBank(buf) { return parseDLS(buf) || parseSF2(buf); }
+  function findPreset(drum, msb, prog) {
+    const p = bank.presets;
+    return p.get(presetKey(drum, msb, prog)) || p.get(presetKey(drum, 0, prog)) || (drum ? p.get(presetKey(true, 0, 0)) : p.get(presetKey(false, 0, 0))) || null;
+  }
+
   // ---------- Synthétiseur General MIDI ----------
   // Une recette par famille de programmes (programme >> 3) : formes d'onde, filtre, enveloppe.
   const FAM = [
@@ -244,7 +421,7 @@ const SON = (() => {
       this.ch = Array.from({ length: 16 }, () => this.newCh());
       this.voices = [];
     }
-    newCh() { return { prog: 0, vol: 100 / 127, expr: 1, pan: 0, bend: 0, range: 2, sus: false, held: [], rpn: 0x3fff, node: null, panNode: null }; }
+    newCh() { return { prog: 0, msb: 0, vol: 100 / 127, expr: 1, pan: 0, bend: 0, range: 2, sus: false, held: [], rpn: 0x3fff, node: null, panNode: null }; }
     chanOut(n) {
       const ch = this.ch[n];
       if (!ch.node) {
@@ -256,13 +433,13 @@ const SON = (() => {
       return ch.node;
     }
     reset(t) {                                   // reprise du morceau : contrôleurs remis à zéro
-      for (const v of this.voices) this.release(v, t);
-      this.ch.forEach((ch, n) => { ch.prog = 0; ch.bend = 0; ch.sus = false; ch.held = []; ch.expr = 1; ch.vol = 100 / 127; ch.pan = 0;
+      for (const v of [...this.voices]) this.release(v, t);
+      this.ch.forEach((ch, n) => { ch.prog = 0; ch.msb = 0; ch.bend = 0; ch.sus = false; ch.held = []; ch.expr = 1; ch.vol = 100 / 127; ch.pan = 0;
         if (ch.node) { ch.node.gain.setValueAtTime(ch.vol, t); ch.panNode.pan.setValueAtTime(0, t); } });
     }
     kill() {
       const t = audio().currentTime;
-      for (const v of this.voices) { try { v.env.gain.cancelScheduledValues(t); v.env.gain.setTargetAtTime(0, t, 0.02); v.srcs.forEach(s => s.stop(t + 0.1)); } catch (e) {} }
+      for (const v of [...this.voices]) { try { v.env.gain.cancelScheduledValues(t); v.env.gain.setTargetAtTime(0, t, 0.02); v.srcs.forEach(s => s.stop(t + 0.1)); } catch (e) {} }
       this.voices = [];
       setTimeout(() => { try { this.out.disconnect(); } catch (e) {} }, 300);
     }
@@ -275,7 +452,7 @@ const SON = (() => {
         case 0xc0: ch.prog = e.a; break;
         case 0xe0: {
           ch.bend = (((e.b << 7) | e.a) - 8192) / 8192 * ch.range;
-          for (const v of this.voices) if (v.ch === e.ch) v.srcs.forEach(s => s.detune && s.detune.setValueAtTime(v.det[s.i] + ch.bend * 100, t));
+          for (const v of this.voices) if (v.ch === e.ch) v.srcs.forEach(s => s.detune && s.detune.setValueAtTime((v.det[s.i] || 0) + ch.bend * 100, t));
           break;
         }
         case 0xb0: this.control(e.ch, e.a, e.b, t); break;
@@ -291,33 +468,72 @@ const SON = (() => {
         case 101: ch.rpn = (ch.rpn & 0x7f) | (val << 7); break;
         case 100: ch.rpn = (ch.rpn & 0x3f80) | val; break;
         case 6: if (ch.rpn === 0) ch.range = val; break;
-        case 120: case 123: for (const v of this.voices) if (v.ch === n) this.release(v, t); break;
+        case 0: ch.msb = val; break;
+        case 120: case 123: for (const v of [...this.voices]) if (v.ch === n) this.release(v, t); break;
         case 121: ch.expr = 1; ch.bend = 0; ch.sus = false; break;
       }
     }
     noteOn(n, key, vel, t) {
       if (this.voices.length > 48) this.release(this.voices[0], t, true);
+      if (bank) { this.sampled(n, key, vel, t); return; }
       const v = n === 9 ? this.drum(n, key, vel, t) : this.tone(n, key, vel, t);
       if (v) this.voices.push(v);
     }
     noteOff(n, key, t) {
       const ch = this.ch[n];
-      for (const v of this.voices) if (v.ch === n && v.key === key && !v.off) {
-        if (n === 9) continue;                   // percussions : elles finissent seules
+      for (const v of [...this.voices]) if (v.ch === n && v.key === key && !v.off) {
+        if (n === 9 && !v.loop) continue;        // percussions : elles finissent seules
         if (ch.sus) { v.off = true; ch.held.push(v); } else this.release(v, t);
       }
     }
     release(v, t, fast) {
       if (v.done) return;
       v.done = v.off = true;
-      const r = fast ? 0.02 : v.r;
+      const r = fast ? 0.02 : v.r, g = v.env.gain;
       try {
-        v.env.gain.cancelScheduledValues(t);
-        v.env.gain.setValueAtTime(v.env.gain.value, t);
-        v.env.gain.setTargetAtTime(0, t, r / 4);
-        v.srcs.forEach(s => s.stop(t + r + 0.05));
+        if (g.cancelAndHoldAtTime) g.cancelAndHoldAtTime(t); else { g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); }
+        g.setTargetAtTime(0, t, Math.max(0.003, v.sampled ? r / 11 : r / 4));   // DLS : −96 dB en r, linéaire en dB
+        v.srcs.forEach(s => s.stop(t + Math.min(r, 8) + 0.05));
       } catch (e) {}
       const i = this.voices.indexOf(v); if (i >= 0) this.voices.splice(i, 1);
+    }
+    // Note jouée avec la banque d'échantillons : une voix par région qui couvre la note et la vélocité
+    sampled(n, key, vel, t) {
+      const c = audio(), ch = this.ch[n], regs = findPreset(n === 9, ch.msb, n === 9 ? ch.prog : ch.prog);
+      if (!regs) return;
+      for (const r of regs) {
+        if (key < r.kl || key > r.kh || vel < r.vl || vel > r.vh) continue;
+        if (r.group) for (const o of [...this.voices]) if (o.ch === n && o.group === r.group) this.release(o, t, true);   // groupe exclusif (charleston)
+        const s = r.smp;
+        if (!s.buf) { s.buf = c.createBuffer(1, Math.max(1, s.data.length), s.rate); s.buf.getChannelData(0).set(s.data); }
+        const src = c.createBufferSource(), env = c.createGain(), pan = c.createStereoPanner();
+        src.buffer = s.buf;
+        if (r.loop) { src.loop = true; src.loopStart = r.loop[0] / s.rate; src.loopEnd = r.loop[1] / s.rate; }
+        src.playbackRate.value = Math.pow(2, ((key - r.root) * 100 * r.scale + r.tune) / 1200);
+        src.detune.value = ch.bend * 100;
+        pan.pan.value = r.pan;
+        src.connect(env); env.connect(pan); pan.connect(this.chanOut(n));
+        // Enveloppe de volume : retard, attaque linéaire, maintien, déclin linéaire en dB jusqu'au palier
+        const tc = { ...r.tc };
+        for (const [src2, dst, sc] of r.mod) { const x = (src2 === 3 ? key : vel) / 128 * sc / 65536; if (dst === 0x207) tc.decay += x; else if (dst === 0x206) tc.attack += x; }
+        const delay = tc2s(tc.delay), att = Math.max(0.001, tc2s(tc.attack)), hold = tc2s(tc.hold), dec = tc2s(tc.decay), rel = Math.max(0.01, tc2s(tc.release));
+        const peak = Math.max(1e-5, 0.45 * r.gain * Math.pow(vel / 127, 2)), g = env.gain;
+        g.setValueAtTime(0, t);
+        if (delay > 0) g.setValueAtTime(0, t + delay);
+        const ta = t + delay + att, th = ta + hold;
+        g.linearRampToValueAtTime(peak, ta);
+        if (hold > 0) g.setValueAtTime(peak, th);
+        const sus = Math.max(r.sustain, 1e-4);
+        if (r.sustain < 0.999) g.exponentialRampToValueAtTime(peak * sus, th + dec * Math.min(1, -20 * Math.log10(sus) / r.dbRange));
+        if (r.sustain <= 1e-4) g.setValueAtTime(0, th + dec);
+        src.start(t);
+        if (!r.loop) src.stop(t + delay + att + hold + s.data.length / s.rate / src.playbackRate.value + 0.05);
+        else if (r.sustain <= 1e-4) src.stop(th + dec + 0.05);
+        const voice = { ch: n, key, env, srcs: [src], det: [0], r: rel, sampled: true, loop: !!r.loop, group: r.group };
+        src.i = 0;
+        src.onended = () => { const i = this.voices.indexOf(voice); if (i >= 0) this.voices.splice(i, 1); };
+        this.voices.push(voice);
+      }
     }
     tone(n, key, vel, t) {
       const c = audio(), ch = this.ch[n], f = FAM[ch.prog >> 3], freq = mtof(key);
@@ -373,7 +589,44 @@ const SON = (() => {
     }
   }
 
+  // Banque en cours : celle choisie par l'utilisateur (gardée dans le navigateur), sinon celle du lecteur, sinon le synthé
+  const IDB = 'lecteur-rpg95', STORE = 'son';
+  function idb(mode, fn) {
+    return new Promise((res, rej) => {
+      const rq = indexedDB.open(IDB, 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore(STORE);
+      rq.onerror = () => rej(rq.error);
+      rq.onsuccess = () => { const tx = rq.result.transaction(STORE, mode), st = tx.objectStore(STORE), r = fn(st); tx.oncomplete = () => res(r && r.result); tx.onerror = () => rej(tx.error); };
+    });
+  }
+  let bankName = null;
+  function setBank(b, name) {
+    if (seq) { seq.synth.kill(); seq.synth = new Synth(); seq.out = seq.synth.out; seq.out.gain.value = midiMixer; }
+    bank = b; bankName = b ? name : null;
+  }
+  async function useBankFile(file, remember = true) {               // fichier choisi par l'utilisateur (gm.dls, .sf2)
+    const buf = await file.arrayBuffer(), b = parseBank(buf);
+    if (!b) throw new Error('Ce fichier n\'est pas une banque DLS ou SoundFont 2.');
+    setBank(b, file.name);
+    if (remember) await idb('readwrite', st => st.put({ name: file.name, buf }, 'banque')).catch(() => {});
+    return b;
+  }
+  async function useStoredBank() {
+    const r = await idb('readonly', st => st.get('banque')).catch(() => null);
+    if (!r) return false;
+    const b = parseBank(r.buf); if (!b) return false;
+    setBank(b, r.name); return true;
+  }
+  async function useDefaultBank(url) {                              // banque servie avec le lecteur (absente en file://)
+    try { const rs = await fetch(url); if (!rs.ok) return false; const b = parseBank(await rs.arrayBuffer()); if (!b) return false; setBank(b, baseName(url)); return true; }
+    catch (e) { return false; }
+  }
+  async function forgetBank() { await idb('readwrite', st => st.delete('banque')).catch(() => {}); }
+
   return {
+    useBankFile, useStoredBank, useDefaultBank, forgetBank, setBank, parseBank,
+    get bankName() { return bankName; },
+    get debug() { return { ctx, master }; },   // pour les tests (niveau du signal)
     setFolder(fn) { getFile = fn; cache.clear(); },
     audio, play, stop, stopMusic, se, sys, save, restore, setVolume, setMuted,
     get music() { return { ...music }; },

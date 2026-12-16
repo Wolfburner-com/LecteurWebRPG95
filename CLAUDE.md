@@ -16,7 +16,7 @@ Langue du projet, des commentaires et de l'interface : **français**.
 - `visualiseur.html` : étape 1 terminée. On ouvre le dossier du jeu avec `<input webkitdirectory>` et il affiche les cartes, les événements et les attributs.
 - `lecteur.html` : le moteur de jeu. Chaque fonction cite la fonction de l'exe qu'elle reproduit.
 - `combat.js` : les combats (étape 4), chargé par `lecteur.html` ; il utilise l'état `G` et les fonctions du lecteur.
-- `son.js` : musique et bruitages (étape 5) : lecture des WAV, séquenceur MIDI et synthétiseur intégré (Web Audio).
+- `son.js` : musique et bruitages (étape 5) : lecture des WAV, séquenceur MIDI, lecture des banques d'instruments DLS (gm.dls) et SoundFont 2, synthétiseur simple de secours (Web Audio). `gm.dls` appartient à Microsoft : jamais dans le dépôt ni sur un site, le joueur choisit le sien.
 - `FORMAT.md` : **tout ce qui est décrypté du format**, avec les adresses dans l'exe. À tenir à jour à chaque découverte, en indiquant ce qui est vérifié et ce qui est une hypothèse.
 - `tools/rpgparse.py` : lecteur Python de référence (.RPG + eve*.dat). Pratique pour explorer les données.
 - `tools/desasm.py` : désassembleur (Capstone + pefile, à lancer avec `py -3.13 -P`), qui remplace objdump, absent de cette machine.
@@ -51,7 +51,8 @@ Langue du projet, des commentaires et de l'interface : **français**.
   - [x] animations des armes et des magies (anm*.bmp, tables fixes de l'exe)
 - [ ] Étape 5 : musique MIDI (synthé intégré) et bruitages WAV
   - [x] musiques et bruitages de l'exe (commandes 6, 21, 32, 49, musiques système, combats, sauvegardes), synthé General MIDI simple
-  - [ ] timbres proches de Windows (banque gm.dls) ; auberge
+  - [x] banques d'échantillons : gm.dls de Windows (choisi par le joueur, gardé dans le navigateur) ou SoundFont 2
+  - [ ] banque libre servie avec le lecteur (`sons/banque.sf2`) ; auberge
 
 ## Points connus
 - Les noms de fichiers sont insensibles à la casse (`mchip0.bmp` / `MCHIP0`), et certains chemins sont absolus (`C:\RPG95\Wolf\x.mid`) : ne garder que le nom.

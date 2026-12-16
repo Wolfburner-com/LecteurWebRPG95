@@ -47,6 +47,12 @@
     <label class="chk" title="Option du projet (réglages système du .RPG, bit 16 → 0x46A24C) : fenêtres noires transparentes, ou grises à la Windows 95"><input type="checkbox" id="transp"> Fenêtres transparentes</label>
     <label class="chk" title="Effets de couleur des sorts sur l'écran de combat, comme en 256 couleurs sous Windows 95. Décoché : comme le jeu original sous Windows 11, où ils ne se voient pas."><input type="checkbox" id="pal256" checked> Couleurs 256 (Win95)</label>
     <label class="chk" title="Volume de la musique et des bruitages (le son démarre au premier clic ou à la première touche)">🔊 <input type="range" id="volume" min="0" max="100" value="80" style="width:70px;vertical-align:middle"></label>
+    <label class="chk" title="Instruments des musiques MIDI : une banque d'échantillons (gm.dls de Windows, ou une banque SoundFont .sf2), sinon le synthé simple du lecteur. La banque choisie est gardée dans ce navigateur.">🎹 <select id="bankSel">
+      <option value="synth">Synthé simple</option>
+      <option value="default" hidden>Banque du lecteur</option>
+      <option value="stored" hidden></option>
+      <option value="file">Choisir gm.dls ou un .sf2…</option>
+    </select><input type="file" id="bankFile" accept=".dls,.sf2" hidden></label>
     <label class="chk" title="Un clic sur la carte y place le héros"><input type="checkbox" id="clickTp"> Clic = téléporter</label>
   </header>
   <main id="view">
@@ -1894,6 +1900,41 @@ cv.addEventListener('contextmenu', e => {   // clic droit : comme Échap (ouvre 
 });
 $('mapSel').addEventListener('change', e => { G.picture = null; G.scr = 0; loadMap(+e.target.value, G.hero.x, G.hero.y).then(() => cv.focus()); });
 $('volume').addEventListener('input', e => SON.setVolume(e.target.value / 100));
+// Banque d'instruments (étape 5) : celle choisie (gardée dans le navigateur), celle servie avec le lecteur, ou le synthé
+const DEFAULT_BANK = 'sons/banque.sf2';
+const bankOpt = v => $('bankSel').querySelector(`option[value="${v}"]`);
+async function initBank() {
+  const pref = localStorage.getItem('rpg95-banque') || 'auto';
+  const hasDefault = await SON.useDefaultBank(DEFAULT_BANK);
+  bankOpt('default').hidden = !hasDefault;
+  let stored = false;
+  if (pref !== 'synth' && pref !== 'default') stored = await SON.useStoredBank();
+  if (stored) { bankOpt('stored').hidden = false; bankOpt('stored').textContent = SON.bankName; $('bankSel').value = 'stored'; return; }
+  if (pref === 'synth' || !hasDefault) { SON.setBank(null); $('bankSel').value = 'synth'; return; }
+  await SON.useDefaultBank(DEFAULT_BANK); $('bankSel').value = 'default';
+}
+let bankBefore = 'synth';
+$('bankSel').addEventListener('focus', e => { bankBefore = e.target.value; });
+$('bankSel').addEventListener('change', async e => {
+  const v = e.target.value;
+  if (v === 'file') { $('bankSel').value = bankBefore; $('bankFile').click(); return; }
+  if (v === 'synth') SON.setBank(null);
+  else if (v === 'default') await SON.useDefaultBank(DEFAULT_BANK);
+  else if (v === 'stored') await SON.useStoredBank();
+  localStorage.setItem('rpg95-banque', v); bankBefore = v; cv.focus();
+});
+$('bankFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    await SON.useBankFile(f);
+    bankOpt('stored').hidden = false; bankOpt('stored').textContent = f.name;
+    $('bankSel').value = 'stored'; localStorage.setItem('rpg95-banque', 'stored'); bankBefore = 'stored';
+    log(`instruments : ${escapeHtml(f.name)}`);
+  } catch (err) { alert(err.message); }
+  cv.focus();
+});
+initBank();
 $('dir').addEventListener('change', e => { if (e.target.files.length) openFolder(e.target.files); });
 $('view').addEventListener('dragover', e => e.preventDefault());
 $('view').addEventListener('drop', async e => { e.preventDefault(); const f = await RPG95.filesFromDrop(e); if (f.length) openFolder(f); });

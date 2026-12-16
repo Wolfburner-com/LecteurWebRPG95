@@ -55,7 +55,7 @@
     <h2>État</h2>
     <div id="info"></div>
     <h2>Commandes</h2>
-    <div class="aide">Flèches ou pavé numérique (8 4 2 6) : marcher.<br>Entrée ou Espace : parler / examiner, faire défiler les messages, valider un choix.<br>Clic dans l'écran : faire défiler les messages ; clic sur une réponse : la choisir.</div>
+    <div class="aide">Flèches ou pavé numérique (8 4 2 6) : marcher.<br>Entrée ou Espace : parler / examiner, faire défiler les messages, valider un choix.<br>Clic dans l'écran : faire défiler les messages ; clic sur une réponse : la choisir.<br>Échap ou clic droit : menu (Objets, Magie, Équipement, Status, Ordre, System), et retour en arrière dans le menu.</div>
     <h2>Scripts exécutés</h2>
     <div class="aide">Chaque script lancé, et les commandes qui ne sont pas encore reprises de l'exe (combats, magasins, musique…).</div>
     <div id="log"></div>
@@ -123,6 +123,9 @@ async function openFolder(list) {
   const cf = folder.get('chara.bmp');
   const chara = cf ? RPG95.keyTransparent(await RPG95.loadImage(cf), true) : null;
   const charaPal = cf ? await bmpPalette(cf) : null;   // 0x4352A6 : la palette de l'écran est celle de chara.bmp
+  // Données du menu (0x41C420, 0x42E560) : textes du système, objets, magies
+  const dat = async (n, f) => { const x = folder.get(n); return x ? f(await x.arrayBuffer()) : null; };
+  const strings = await dat('strings.dat', RPG95.parseStrings), items = await dat('item.dat', RPG95.parseTable) || [], magic = await dat('magic.dat', RPG95.parseTable) || [];
   // Équipe de départ (0x4217FA) : personnages marqués « présents », dans l'ordre
   const party = [], partyIdx = [];
   let partyMask = 0;
@@ -139,8 +142,10 @@ async function openFolder(list) {
     pal: [100, 100, 100, 0], palStore: [100, 100, 100, 0], palMix: null,
     charaPal, basePal: charaPal, palIdx: new Map(),    // palette de base de l'écran, couleur → n° d'entrée   // teinte de la palette (+0x400, +0x800), fondu en cours
     map: null, actors: [], hist: new Array(8).fill(-1),
+    strings, items, magic, chars: [], wins: [], menuReq: false, menuOpen: false,
     acc: 0, last: performance.now(), keys: new Set(), tapped: new Set(),
   };
+  for (let i = 0; i < 8; i++) { G.chars.push(newChar(i)); recalc(G.chars[i]); }
   const sel = $('mapSel'); sel.innerHTML = '';
   for (const m of rpg.maps) if (m.type !== 2) sel.add(new Option(`${m.idx}. ${m.name}`, m.idx));
   sel.disabled = false;
@@ -198,7 +203,9 @@ async function loadMap(idx, x, y) {
 }
 
 // ---------- Pages (0x41E083) ----------
-function itemCount(id) { return G.inventory[id] || 0; }   // l'exe ajoute les objets équipés (5 emplacements par personnage) ⬜
+function itemCount(id) {               // 0x41F00D : inventaire + objets portés par les membres de l'équipe
+  return (G.inventory[id] || 0) + partyChars().reduce((n, c) => n + c.equip.filter(e => e === id).length, 0);
+}
 function pageOk(pg) {
   const c = pg.cond;
   if (!(c & 7) && !((c & 8) && pg.condParty)) return false;   // page sans condition : jamais choisie (sauf la 1re)
@@ -437,7 +444,7 @@ function readInput() {                 // 0x41FFEB : ordre haut, gauche, bas, dr
   // L'exe regarde seulement si la touche est enfoncée à cet instant (GetAsyncKeyState & 0x8000) :
   // une flèche relâchée pendant un pas n'en déclenche pas d'autre.
   const h = G.hero;
-  if (G.script || h.move !== 5 || h.dir !== -1) { G.tapped.clear(); return; }
+  if (G.script || G.menuOpen || G.wait || h.move !== 5 || h.dir !== -1) { G.tapped.clear(); return; }
   const down = k => G.keys.has(k) || G.tapped.has(k);
   for (const d of [0, 3, 2, 1]) {
     for (const [k, v] of Object.entries(KEYS)) if (v === d && down(k)) { G.tapped.clear(); tryDir(h, d); return; }
@@ -459,6 +466,8 @@ function onScreen(a) {
 }
 function tick() {                      // un top du moteur (0x420175 et suivantes)
   const h = G.hero;
+  // 0x41FDCB : menu demandé par Échap, ouvert quand le héros est entre deux pas et qu'aucun script ne tourne
+  if (G.menuReq && !G.script && h.dir === -1 && h.sub === 0 && G.scr === 0) { G.menuReq = false; openMenu(); return; }
   let arrived = false;
   if (G.refresh) {                     // 0x46DBA4 : interrupteur, or ou objets changés → pages à revoir
     G.refresh = false;
@@ -491,10 +500,10 @@ function frame(now) {
   const T = +$('tick').value;
   G.acc += Math.min(now - G.last, 250); G.last = now;
   if (G.wait && G.wait.until !== undefined && now >= G.wait.until) endWait();
-  if (G.wait || G.over || G.trans) G.acc = 0;     // message, choix ou attente : le moteur est arrêté (boucle 0x428135)
+  if (G.wait || G.over || G.trans || G.menuOpen) G.acc = 0;     // message, choix ou attente : le moteur est arrêté (boucle 0x428135)
   readInput();
   if (G.loading) G.acc = 0;
-  while (G.acc >= T && !G.wait && !G.trans) { G.acc -= T; tick(); }
+  while (G.acc >= T && !G.wait && !G.trans && !G.menuOpen) { G.acc -= T; tick(); }
   render();
   showInfo();
 }
@@ -993,6 +1002,7 @@ function renderOverlay() {
 function drawUI() {
   ctx.font = FONT;                    // mesures du texte en pixels du jeu
   ui.font = FONT; ui.textBaseline = 'top';
+  for (const w of G.wins) drawMenuWin(w);
   if (G.msg) {
     const m = G.msg;
     drawWindow(m.x, m.y, m.w, m.h);
@@ -1011,6 +1021,284 @@ function drawUI() {
     ui.fillStyle = 'rgba(0,0,0,0.6)'; ui.fillRect(0, 0, SCREEN_W, SCREEN_H);
     ui.fillStyle = '#fff'; ui.textAlign = 'center'; ui.fillText('Fin de la partie (rouvrir le dossier pour recommencer)', SCREEN_W / 2, SCREEN_H / 2); ui.textAlign = 'left';
   }
+}
+
+// ============================================================================
+// Menu du jeu (étape 3). Touche Échap (0x42EFB6 → drapeau +0xB872) ; la boucle principale l'ouvre entre deux pas
+// (0x41FDCB → 0x42DBA9). Les fenêtres sont des listes (0x41072B) au style de l'option « fenêtres transparentes ».
+// Données et formules lues dans l'exe ; disposition relevée sur les captures du jeu original.
+// ============================================================================
+// Fiche d'un personnage en cours de partie (0xB8 octets en jeu + 0x1083E, remplie par 0x4225FA à partir du .RPG)
+function newChar(id) {
+  const c = G.rpg.characters[id], v = new DataView(c.raw.buffer, c.raw.byteOffset, 933), u = o => v.getInt32(o, true);
+  const level = u(0x1c);
+  return {
+    id, name: c.name,
+    level,                                   // +0x00 ← +0x1C
+    hp: u(0x20), maxHp: u(0x20),             // +0x02, +0x06 ← +0x20
+    mp: u(0x24), maxMp: u(0x24),             // +0x0A, +0x0C ← +0x24
+    def: u(0x28), pw: u(0x2c), int: u(0x30), speed: u(0x34), luck: u(0x38),   // +0x0E, +0x10, +0x14, +0x12, +0x16
+    atk: u(0x3c), dfn: u(0x40),              // +0x1A attaque, +0x18 défense (avec l'équipement, recalculées par 0x42D11A)
+    exp: (level - 1) * (level - 1) * 10,     // +0x1E : 0x4228B4
+    state: 0,                                // +0x28 : bits des états (bit 0 poison…)
+    equip: [...c.raw.subarray(0x2d8, 0x2dd)].map(b => b === 255 ? -1 : b),   // jeu + 0x10E02 + n° × 5 : arme, armure, bouclier, tête, accessoire
+    magic: c.raw.slice(0x2dd, 0x2dd + 100),  // jeu + 0x10E2A + n° × 100 : niveau où chaque magie est apprise (0 = jamais)
+  };
+}
+function recalc(ch) {                        // 0x42D11A : attaque = force + arme ; défense = défense + armure + bouclier + tête
+  const val = i => i >= 0 && G.items[i] ? G.items[i].c : 0;
+  ch.atk = Math.min(ch.pw + val(ch.equip[0]), 9999);
+  ch.dfn = Math.min(ch.def + val(ch.equip[1]) + val(ch.equip[2]) + val(ch.equip[3]), 9999);
+}
+const STR = i => (G.strings && G.strings[i]) || '';
+function partyChars() { return G.party.filter(a => a.charIndex !== undefined).map(a => G.chars[a.charIndex]); }
+// Magies connues (0x426CD5) : niveau d'apprentissage entre 1 et le niveau du personnage
+function knownMagic(ch) { const out = []; for (let i = 0; i < 100; i++) if (ch.magic[i] > 0 && ch.magic[i] <= ch.level) out.push(i); return out; }
+
+// ---------- Fenêtres de liste ----------
+const MROW = 21;                             // hauteur d'une ligne (captures : 6 lignes dans 128 px)
+function menuWin(o) { return Object.assign({ sel: 0, page: 0, rows: o.items.length, hidden: new Set() }, o); }
+function winHeight(w) { return w.h || w.rows * MROW + 4 + (w.paged ? 34 : 0); }
+// Attend un choix dans la fenêtre : renvoie le n° de la ligne, ou -1 (Échap)
+function pick(w) {
+  G.wins.push(w);
+  return new Promise(res => { G.wait = { menu: w, resolve: res }; }).then(v => v);
+}
+function closeWin(w) { const i = G.wins.indexOf(w); if (i >= 0) G.wins.splice(i, 1); }
+function menuAnswer(v) { const w = G.wait; if (w && w.menu) { G.wait = null; w.resolve(v); } }
+function menuMove(w, d) {
+  const n = w.items.length; if (!n) return;
+  if (w.paged && (d === 1 || d === 3)) {     // gauche / droite : page précédente ou suivante
+    const pages = Math.max(1, Math.ceil(n / w.rows)), p = Math.min(pages - 1, Math.max(0, w.page + (d === 1 ? 1 : -1)));
+    if (p !== w.page) { w.page = p; w.sel = Math.min(p * w.rows, n - 1); }
+    return;
+  }
+  if (d !== 0 && d !== 2) return;
+  let s = w.sel;
+  for (let k = 0; k < n; k++) {
+    s = (s + (d === 2 ? 1 : n - 1)) % n;
+    if (!w.hidden.has(s)) break;
+  }
+  w.sel = s;
+  if (w.paged) w.page = Math.floor(s / w.rows);
+}
+function winItemAt(w, px, py) {              // ligne sous la souris (-1 si aucune), en pixels du jeu
+  if (px < w.x || px >= w.x + w.w) return -1;
+  const r = Math.floor((py - w.y - 2) / MROW);
+  if (r < 0 || r >= w.rows) return -1;
+  const i = (w.paged ? w.page * w.rows : 0) + r;
+  return i < w.items.length && !w.hidden.has(i) ? i : -1;
+}
+function drawMenuWin(w) {
+  const h = winHeight(w), tr = $('transp').checked;
+  drawWindow(w.x, w.y, w.w, h);
+  if (w.draw) { w.draw(w); return; }
+  const first = w.paged ? w.page * w.rows : 0;
+  for (let r = 0; r < w.rows; r++) {
+    const i = first + r, y = w.y + 2 + r * MROW;
+    const it = w.items[i];
+    const on = i === w.sel && w.cursor !== false && i < w.items.length;
+    if (on) { ui.fillStyle = tr ? 'rgba(255,255,255,0.3)' : '#000'; ui.fillRect(w.x + 2, y, w.w - 4, MROW); }
+    if (it === undefined || w.hidden.has(i)) continue;
+    const [l, rt] = Array.isArray(it) ? it : [it, ''];
+    menuText(l, w.x + 12, y + 2, on);
+    if (rt) { ui.textAlign = 'right'; menuText(rt, w.x + w.w - 10, y + 2, on); ui.textAlign = 'left'; }
+  }
+  if (w.paged) {                             // bas de la liste : « ( page / pages ) » et boutons << >>
+    const pages = Math.max(1, Math.ceil(w.items.length / w.rows)), y = w.y + h - 30;
+    ui.textAlign = 'center'; menuText(`( ${w.page + 1}  /${pages} )`, w.x + 72, y + 4, false); ui.textAlign = 'left';
+    for (const [bx, t] of [[w.x + w.w - 92, '<<'], [w.x + w.w - 46, '>>']]) {
+      ui.fillStyle = tr ? 'rgba(0,0,0,0.5)' : '#c0c0c0'; ui.fillRect(bx, y + 2, 40, 18);
+      ui.strokeStyle = tr ? '#fff' : '#808080'; ui.lineWidth = 1; ui.strokeRect(bx + 0.5, y + 2.5, 39, 17);
+      ui.textAlign = 'center'; ui.fillStyle = tr ? '#fff' : '#808080'; ui.font = '14px Arial, sans-serif'; ui.fillText(t, bx + 20, y + 4); ui.font = FONT; ui.textAlign = 'left';
+    }
+  }
+}
+function menuText(t, x, y, on) {             // texte d'une ligne : blanc sur la barre de sélection
+  if (on && !$('transp').checked) { ui.fillStyle = '#fff'; ui.fillText(t, x, y); }
+  else drawText(t, x, y);
+}
+// Message bref (0x42B2F1 : texte et durée en secondes)
+async function flash(text, sec = 0.5) {
+  G.msg = { x: MSG.x, y: MSG.yTop, w: MSG.w, h: MSG.h, text };
+  await waitTenths(Math.round(sec * 10));
+  G.msg = null;
+}
+
+// ---------- Menu principal (0x42DBA9) ----------
+async function openMenu() {
+  G.menuOpen = true;
+  const chars = partyChars();
+  // 0x423709(3) : rubriques 0-4 de STRINGS.DAT, puis « System » ; « Ordre » est masqué s'il n'y a qu'un personnage
+  const main = menuWin({ x: 40, y: 110, w: 460, items: [STR(0), STR(1), STR(2), STR(3), STR(4), 'System'] });
+  if (chars.length < 2) main.hidden.add(4);
+  for (;;) {
+    const k = await pick(main);
+    if (k < 0) break;
+    if (k === 0) await menuItems();
+    else if (k === 1) await menuMagic();
+    else if (k === 2) await menuEquip();
+    else if (k === 3) await menuStatus();
+    else if (k === 4) await menuOrder();
+    else if (k === 5 && await menuSystem()) break;
+  }
+  closeWin(main);
+  G.menuOpen = false;
+  G.refresh = true;
+}
+// Choix d'un personnage de l'équipe (0x423709(0)) ; Magie ajoute « MP x / y »
+async function pickChar(withMp) {
+  const chars = partyChars();
+  const w = menuWin({ x: 80, y: 105, w: withMp ? 252 : 160,
+    items: chars.map(c => withMp ? [c.name, `MP ${String(c.mp).padStart(4)} / ${String(c.maxMp).padStart(4)}`] : c.name) });
+  const k = await pick(w);
+  if (k < 0) { closeWin(w); return null; }
+  G.charWin = w;                         // reste affichée derrière la fenêtre suivante (captures du jeu original)
+  return chars[k];
+}
+function closeCharWin() { if (G.charWin) { closeWin(G.charWin); G.charWin = null; } }
+function itemList(ids, rightOf) {
+  return menuWin({ x: 180, y: 130, w: 240, rows: 8, paged: true, ids, items: ids.map(i => [G.items[i].name, rightOf(i)]) });
+}
+
+// Status : fenêtre de 0x42539C
+async function menuStatus() {
+  const ch = await pickChar(false);
+  if (!ch) return;
+  const w = menuWin({ x: 136, y: 80, w: 477, h: 229, items: [], cursor: false, draw: drawStatus, ch });
+  await pick(w);
+  closeWin(w); closeCharWin();
+}
+function drawStatus(w) {
+  const c = w.ch, x = w.x, y = w.y + 13, R = (t, rx, ry) => { ui.textAlign = 'right'; drawText(String(t), rx, ry); ui.textAlign = 'left'; };
+  const st = c.hp <= 0 ? STR(26) : c.state ? STR(21 + Math.log2(c.state & -c.state)) : STR(20);
+  drawText(c.name, x + 32, y); drawText(`Level ${c.level}`, x + 210, y); drawText(st, x + 284, y);
+  const rows = [['Hp:', c.hp, c.maxHp], ['Mp:', c.mp, c.maxMp], ['EXP:', c.exp], ['Level Up:', c.level >= 100 ? '-----' : c.level * c.level * 10 - c.exp],
+                ['Int.:', c.int], ['Attack:', c.atk], ['Defens:', c.dfn], ['Speed:', c.speed]];
+  rows.forEach(([l, a, b], i) => {
+    const ry = y + 20 * (i + 1);
+    R(l, x + 103, ry);
+    if (b === undefined) R(a, x + 192, ry); else { R(a + '/', x + 146, ry); R(b, x + 192, ry); }
+  });
+  for (let s = 0; s < 5; s++) {
+    const ry = y + 20 * (s + 1), it = c.equip[s];
+    R(STR(10 + s) + ':', x + 310, ry);
+    drawText(it >= 0 && G.items[it] ? G.items[it].name : '---', x + 310, ry);
+  }
+  ui.fillStyle = $('transp').checked ? '#fff' : '#000'; ui.fillRect(x + 18, w.y + 201, 414, 1);
+  R(G.rpg.goldUnit + ':', x + 312, w.y + 206); R(G.gold, x + 402, w.y + 206);
+}
+
+// Objets : liste de l'inventaire, puis le personnage qui reçoit l'objet
+async function menuItems() {
+  for (;;) {
+    const ids = G.inventory.map((n, i) => n > 0 && G.items[i] ? i : -1).filter(i => i >= 0);
+    if (!ids.length) { await flash(STR(90)); return; }
+    const w = itemList(ids, i => `(${G.inventory[i]})`);
+    const k = await pick(w);
+    closeWin(w);
+    if (k < 0) return;
+    const id = ids[k], type = G.items[id].b;
+    if (type <= 5 || type >= 18) { await useItem(id, null); continue; }
+    const ch = await pickChar(false);
+    closeCharWin();
+    if (ch) await useItem(id, ch);
+  }
+}
+// Utilisation d'un objet hors combat (0x4283B1, effets 0x4285E3)
+async function useItem(id, ch) {
+  const it = G.items[id], type = it.b, v = it.c;
+  if (G.inventory[id] <= 0) return;
+  await flash(`${ch ? ch.name : leaderName()} ${it.name} ${STR(121)}`);
+  if (type <= 5) { await flash(STR(64)); return; }         // objet sans effet : « rien ne se passe », il n'est pas consommé
+  G.inventory[id]--;
+  if (type >= 18) {                                           // parchemin : lance la magie n° type − 18 ⬜
+    const m = G.magic[type - 18];
+    if (!m || m.a <= 10 || (m.a >= 17 && m.a <= 19)) await flash(STR(64));   // magie d'attaque : rien hors combat
+    else log(`magie « ${escapeHtml(m.name)} » lancée par un objet : pas encore reprise de l'exe`);
+    return;
+  }
+  if (ch.hp <= 0 && type !== 10) { await flash(STR(66)); return; }           // inconscient : « Pas d'effet! »
+  let msg = '';
+  switch (type) {
+    case 6: { const o = ch.hp; ch.hp = Math.min(ch.hp + v, ch.maxHp); msg = o === ch.hp ? ch.name + STR(67) : `${ch.name}'s Hp Up!!!`; break; }
+    case 7: { const o = ch.mp; ch.mp = Math.min(ch.mp + v, ch.maxMp); msg = o === ch.mp ? ch.name + STR(67) : `${ch.name}'s Mp Up!!!`; break; }
+    case 8: msg = ch.name + ((ch.state & 1) ? STR(32) : STR(67)); ch.state &= ~1; break;
+    case 9: log(`objet de type 9 (0x429B7B) : pas encore repris de l'exe`); return;
+    case 10:                                                  // réveil : PV = PV max × valeur % (au moins 1)
+      if (ch.hp > 0) { msg = ch.name + STR(67); break; }
+      ch.hp = Math.max(1, Math.floor(ch.maxHp * Math.min(v, 100) / 100)); ch.state = 0; msg = ch.name + STR(46); break;
+    default: {                                                // 11-17 : caractéristique augmentée de « valeur »
+      const f = { 11: 'maxHp', 12: 'maxMp', 13: 'pw', 14: 'def', 15: 'int', 16: 'speed', 17: 'luck' }[type];
+      const lab = { 11: 'Max Hp', 12: 'Max Mp', 13: 'Pw', 14: 'Atak', 15: 'Int.', 16: 'Speed', 17: 'Lu' }[type];
+      ch[f] = Math.max(0, Math.min(ch[f] + v, 9999));
+      recalc(ch);
+      msg = `${ch.name} ${lab} increased by ${v} pts.`;
+    }
+  }
+  await flash(msg);
+}
+
+// Équipement : personnage, emplacement (STRINGS 10-14), puis objet du même type que ce personnage peut porter
+async function menuEquip() {
+  const ch = await pickChar(false);
+  if (!ch) return;
+  const slots = menuWin({ x: 111, y: 115, w: 190, items: [STR(10), STR(11), STR(12), STR(13), STR(14)] });
+  for (;;) {
+    const s = await pick(slots);
+    if (s < 0) break;
+    const ids = G.inventory.map((n, i) => n > 0 && G.items[i] && G.items[i].b === s && (G.items[i].d >> ch.id) & 1 ? i : -1).filter(i => i >= 0);
+    if (!ids.length) { await flash(STR(91)); continue; }
+    const w = itemList(ids, i => `(${G.inventory[i]})`);
+    w.items.push(['', '']);                                   // ligne vide : retirer l'objet porté ❓
+    const k = await pick(w);
+    closeWin(w);
+    if (k < 0) continue;
+    const old = ch.equip[s], nu = k < ids.length ? ids[k] : -1;
+    if (old >= 0) G.inventory[old]++;
+    if (nu >= 0) G.inventory[nu]--;
+    ch.equip[s] = nu;
+    recalc(ch);
+    if (nu >= 0) await flash(`${ch.name} ${G.items[nu].name} ${STR(120)}`);
+  }
+  closeWin(slots); closeCharWin();
+}
+
+// Magie : liste des magies connues (lancer hors combat ⬜)
+async function menuMagic() {
+  const ch = await pickChar(true);
+  if (!ch) return;
+  const ids = knownMagic(ch);
+  if (!ids.length) { await flash(STR(94)); closeCharWin(); return; }
+  const w = menuWin({ x: 180, y: 130, w: 240, rows: 8, paged: true, items: ids.map(i => [G.magic[i].name, String(G.magic[i].c)]) });
+  const k = await pick(w);
+  closeWin(w);
+  closeCharWin();
+  if (k >= 0) log(`magie « ${escapeHtml(G.magic[ids[k]].name)} » hors combat : pas encore reprise de l'exe`);
+}
+
+// Ordre : on choisit deux personnages, qui échangent leur place
+async function menuOrder() {
+  const a = await pickChar(false); if (!a) return;
+  const first = G.charWin; G.charWin = null;
+  const b = await pickChar(false);
+  closeCharWin(); closeWin(first);
+  if (!b || a === b) return;
+  const pa = G.party.find(p => p.charIndex === a.id), pb = G.party.find(p => p.charIndex === b.id);
+  [pa.charIndex, pb.charIndex] = [pb.charIndex, pa.charIndex];
+  [pa.graphic, pb.graphic] = [pb.graphic, pa.graphic];
+}
+
+// System (0x423709(4)) : Save Game, Load Game, Screen Mode, Version, Exit
+async function menuSystem() {
+  const w = menuWin({ x: 80, y: 105, w: 200, items: ['Save Game', 'Load Game', 'Screen Mode', 'Version', 'Exit'] });
+  const k = await pick(w);
+  closeWin(w);
+  if (k === 0 || k === 1) log('sauvegarde et chargement : prochaine étape');
+  else if (k === 2) { if (document.fullscreenElement) document.exitFullscreen(); else $('view').requestFullscreen().catch(() => {}); }
+  else if (k === 3) await flash(`${G.rpg.title} ${G.rpg.version}\nLecteur web RPG Maker 95`, 2);
+  else if (k === 4) { G.over = true; return true; }
+  return false;
 }
 
 // ---------- Dessin ----------
@@ -1150,13 +1438,20 @@ function log(html, detail) {
 // ---------- Commandes ----------
 window.addEventListener('keydown', e => {
   if (!G) return;
-  if (e.code in KEYS || e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') e.preventDefault();
+  if (e.code in KEYS || e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Escape') e.preventDefault();
   if (e.target.tagName === 'SELECT') return;
-  G.keys.add(e.code);
+  if (!G.menuOpen) G.keys.add(e.code);     // les flèches du menu ne font pas marcher le héros
   // appui si bref qu'il commence et finit entre deux lectures du clavier : on le garde jusqu'à la prochaine
   if (e.code in KEYS && !e.repeat) G.tapped.add(e.code);
   const ok = e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter';
+  if (G.wait && G.wait.menu) {          // fenêtre du menu : flèches, validation, Échap pour revenir
+    if (e.code in KEYS) menuMove(G.wait.menu, KEYS[e.code]);
+    else if (ok && !e.repeat) menuAnswer(G.wait.menu.cursor === false ? 0 : G.wait.menu.sel);
+    else if (e.code === 'Escape' && !e.repeat) menuAnswer(-1);
+    return;
+  }
   if (e.repeat) return;
+  if (e.code === 'Escape') { if (!G.script && !G.wait && !G.menuOpen) G.menuReq = !G.menuReq; return; }   // 0x42EFB6 : un 2e appui annule
   if (G.choice && e.code in KEYS) { moveChoice(KEYS[e.code]); return; }
   if (ok) { if (G.wait) keyWait(); else if (G.hero.routeMode === 0x1c) action(false); }
 });
@@ -1173,6 +1468,7 @@ function choiceAt(px, py) {            // n° de la réponse sous la souris, ou 
 // Ajout du lecteur (l'original ne gère que le clavier) : un clic n'importe où dans l'écran passe un message ou
 // une attente de touche ; dans un choix, un clic sur une réponse la choisit, et la souris la met en surbrillance.
 cv.addEventListener('mousemove', e => {
+  if (G && G.wait && G.wait.menu) { const i = winItemAt(G.wait.menu, ...screenPoint(e)); if (i >= 0) G.wait.menu.sel = i; return; }
   if (!G || !G.choice) return;
   const i = choiceAt(...screenPoint(e));
   if (i >= 0) G.choice.sel = i;
@@ -1180,6 +1476,17 @@ cv.addEventListener('mousemove', e => {
 cv.addEventListener('click', e => {
   if (!G) return;
   cv.focus();
+  if (G.wait && G.wait.menu) {           // menu : clic sur une ligne pour la choisir, sur << >> pour changer de page
+    const w = G.wait.menu, [px, py] = screenPoint(e);
+    if (w.cursor === false) { menuAnswer(0); return; }
+    const i = winItemAt(w, px, py);
+    if (i >= 0) { w.sel = i; menuAnswer(i); return; }
+    if (w.paged && py >= w.y + winHeight(w) - 30 && py < w.y + winHeight(w)) {
+      if (px >= w.x + w.w - 92 && px < w.x + w.w - 52) menuMove(w, 3);
+      else if (px >= w.x + w.w - 46 && px < w.x + w.w - 6) menuMove(w, 1);
+    }
+    return;
+  }
   if (G.choice) {
     const i = choiceAt(...screenPoint(e));
     if (i >= 0) { G.choice.sel = i; keyWait(); }
@@ -1194,6 +1501,12 @@ cv.addEventListener('click', e => {
   for (const a of G.party) { a.x = a.tx = x; a.y = a.ty = y; a.dir = -1; a.sub = 0; }
   G.hist.fill(-1);
   cameraReset();
+});
+cv.addEventListener('contextmenu', e => {   // clic droit : comme Échap (ouvre le menu, ou revient en arrière)
+  if (!G) return;
+  e.preventDefault();
+  if (G.wait && G.wait.menu) menuAnswer(-1);
+  else if (!G.script && !G.wait && !G.menuOpen) G.menuReq = true;
 });
 $('mapSel').addEventListener('change', e => { G.picture = null; G.scr = 0; loadMap(+e.target.value, G.hero.x, G.hero.y).then(() => cv.focus()); });
 $('dir').addEventListener('change', e => { if (e.target.files.length) openFolder(e.target.files); });

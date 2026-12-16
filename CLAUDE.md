@@ -38,6 +38,9 @@ Langue du projet, des commentaires et de l'interface : **français**.
   - [x] fenêtres transparentes ou Windows 95 (option du projet), transitions d'écran, compagnons
   - [x] effets d'écran de la commande 29 (éclairs, tremblements, palette)
 - [ ] Étape 3 : menus, inventaire, sauvegarde
+  - [x] menu Échap : Objets (effets hors combat), Équipement, Status, Ordre, liste des magies, System
+  - [ ] sauvegarde et chargement (.sav), écran d'accueil Nouveau / Charger
+  - [ ] magies hors combat, objets de type 9
 - [ ] Étape 4 : combats (formules exactes reprises de l'exe)
 - [ ] Étape 5 : musique MIDI (synthé intégré) et bruitages WAV
 

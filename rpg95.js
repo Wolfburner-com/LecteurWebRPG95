@@ -162,5 +162,21 @@ const RPG95 = (() => {
     return out;
   }
 
-  return { dec, readerOf, cstr, parseRPG, parseEvent, loadImage, keyTransparent, gameFolder, filesFromDrop };
+  // ITEM.DAT et MAGIC.DAT (0x42E560) : 100 fiches de 28 octets, quatre u16 puis le nom (20 octets).
+  // Objet : prix, type, valeur, personnages qui peuvent s'équiper (bit n = personnage n).
+  // Magie : type, ?, coût en PM, puissance.
+  function parseTable(buf) {
+    const b = new Uint8Array(buf), v = new DataView(buf), out = [];
+    for (let i = 0; i < 100 && (i + 1) * 28 <= b.length; i++) {
+      const o = i * 28;
+      out.push({ id: i, a: v.getUint16(o, true), b: v.getUint16(o + 2, true), c: v.getUint16(o + 4, true), d: v.getUint16(o + 6, true), name: cstr(b.subarray(o + 8, o + 28)) });
+    }
+    return out;
+  }
+  // STRINGS.DAT (0x41C420) : 150 lignes lues avec fgets(256)
+  function parseStrings(buf) {
+    return dec.decode(new Uint8Array(buf)).split('\n').slice(0, 150).map(l => l.replace(/\r$/, ''));
+  }
+
+  return { dec, readerOf, cstr, parseRPG, parseEvent, loadImage, keyTransparent, gameFolder, filesFromDrop, parseTable, parseStrings };
 })();

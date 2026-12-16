@@ -312,15 +312,40 @@ Fichiers du dossier du jeu, chargés au démarrage :
 
 **STRINGS.DAT** (Wolf, en français) : 0-4 rubriques du menu (Objets, Magie, Equipement, Status, Ordre), 5-7 commandes de combat (Attaque, Fuite, Auto Battle), 10-14 emplacements d'équipement (Arme, Armure, Bouclier, Tête, Accessoire), 20-26 états (Normal, Empoisonné, Paralysé, Muet, Confus, Endormi, Inconscient), puis les phrases des combats. Les lignes « 未使用 » sont inutilisées.
 
-**Objet** (28 octets) : u16 prix, u16 type, u16 valeur, u16 masque des personnages qui peuvent s'équiper (bit n = personnage n), nom (20 octets) ✅ pour la forme ; sens des types déduit des noms de Wolf ❓ : 0 arme (valeur = attaque), 1 armure, 2 bouclier, 3 casque, 4 accessoire (valeur = défense), 5 objet de quête, 6 soin des PV (100 à 800), 7 soin des PM ?, 8 antidote, 9 à 17 autres soins et bonus, ≥ 24 parchemins (lancent une magie ?).
+**Objet** (28 octets) : u16 prix, u16 type, u16 valeur, u16 personnages qui peuvent le porter (bit n = personnage n), nom (20 octets) ✅.
+Types : 0 arme, 1 armure, 2 bouclier, 3 tête, 4 accessoire (= emplacement d'équipement, 0x42D11A) ✅ ; 5 objet sans effet ✅ ; effets hors combat (0x4283B1 → 0x4285E3) ✅ : 6 PV + valeur (bornés au max), 7 PM + valeur, 8 guérit le poison (bit 0 de l'état), 9 autres états (0x429B7B ⬜), 10 réveille un inconscient avec PV max × valeur % (au moins 1), 11 à 17 : + valeur à PV max, PM max, force, défense, intelligence, vitesse, chance ; ≥ 18 lance la magie n° type − 18 (parchemins), sans effet hors combat pour les magies d'attaque.
+Utilisation (0x4283B1) : message bref « nom objet STRINGS[121] » (0,5 s), puis type ≤ 5 → STRINGS[64], l'objet n'est pas consommé ; sinon l'objet est consommé et l'effet s'applique (« %s's Hp Up!!! », ou nom + STRINGS[67] si rien n'a changé, STRINGS[66] sur un inconscient).
 
 **Magie** (28 octets) : u16 type (0 attaque sur un ennemi, 1 sur tous, 2 à 10 états, 11 soin d'un allié, 12 de tous, 13 à 21 autres ❓), u16 ?, u16 coût en PM, u16 puissance, nom (20 octets).
 
-**Personnage** (933 octets dans le .RPG) : +0 image, +4 dans l'équipe, +8 nom, +28 u32 niveau de départ ❓ (1), +32 u32 PV (70), +36 PM (30), puis 6 × u32 (7, 8, 4, 23, 19, 8 : caractéristiques ❓), +68… cinq tables d'environ 100 octets croissants (progression par niveau ❓), +568 tableau de 5 × 7 u32 ⬜, +732 équipement de départ ❓ (FF = rien), +833 100 octets à 100 (résistances en % ❓).
+**Personnage** (933 octets dans le .RPG), copié au début de la partie dans une fiche de 0xB8 octets (jeu + 0x1083E, 0x4225FA) ✅ :
 
-**Menu** : touche Échap (0x42EFB6 → drapeau +0xB872, hors combat et sans fenêtre ouverte) ; ouvert par la boucle principale (0x41FDCB → 0x42DBA9). C'est une fenêtre de 5 rubriques (STRINGS 0-4) en (40, 110), largeur selon le texte le plus long ; « Ordre » grisé avec un seul personnage.
+| .RPG | Fiche | Contenu |
+|---|---|---|
+| +0x1C | +0x00 | niveau ; EXP de départ = (niveau − 1)² × 10 (+0x1E) |
+| +0x20 | +0x02, +0x06 | PV, PV max |
+| +0x24 | +0x0A, +0x0C | PM, PM max |
+| +0x28 | +0x0E | défense de base |
+| +0x2C | +0x10 | force (« Pw ») |
+| +0x30 | +0x14 | intelligence |
+| +0x34 | +0x12 | vitesse |
+| +0x38 | +0x16 | chance (« Lu ») |
+| +0x3C, +0x40 | +0x1A, +0x18 | attaque et défense affichées (vérifié sur Wolf : égales au calcul de 0x42D11A) |
+| +0x44 … +0x237 | | 5 tables de 100 octets, valeur par niveau (index niveau − 1) : force, défense, intelligence, vitesse, chance (0x42D498, passage de niveau) |
+| +0x2D8 | jeu + 0x10E02 + n° × 5 | équipement : arme, armure, bouclier, tête, accessoire (FF = rien) |
+| +0x2DD | jeu + 0x10E2A + n° × 100 | niveau où chaque magie est apprise (0 = jamais) ; connue si 0 < valeur ≤ niveau (0x426CD5) |
+| +0x341 | +0x41 | 100 octets (100 partout dans Wolf) ⬜ |
+| | +0x28 | états (bit 0 poison…) ; +0x2C nom ; +0xAF n° du personnage |
 
-**Sauvegarde** : pas dans le menu. La commande 52 avec p1 ∉ {11, 12} ouvre la boîte « Save game » de Windows (0x432F43 → 0x4247E5, fichiers `*.sav`) ; Wolf a 8 points de sauvegarde (p1 = 0). Le chargement se fait au démarrage (0x41FC50 → 0x424957, « This is an old save game » si la version diffère) ⬜.
+Attaque = force + valeur de l'arme ; défense = défense de base + armure + bouclier + tête (l'accessoire ne compte pas) ; bornées à 9999 (0x42D11A) ✅.
+Passage de niveau (0x42D498) : niveau atteint quand EXP ≥ (niveau − 1)² × 10 ; chaque caractéristique reçoit la différence entre les tables ; PV max = défense × 10 + hasard(0-4), PM max = (intelligence − 1) × 10 + hasard(0-4).
+Status (0x42539C) : « Level Up » = niveau² × 10 − EXP (« ----- » au niveau 100).
+Nombre d'un objet pour les conditions de page (0x41F00D) : inventaire + objets portés par les membres de l'équipe ✅.
+
+**Menu** : touche Échap (0x42EFB6 → drapeau +0xB872, hors combat et sans fenêtre ouverte) ; ouvert par la boucle principale (0x41FDCB → 0x42DBA9). Fenêtre de liste (0x41072B, au style de l'option « fenêtres transparentes ») en (40, 110) : STRINGS 0-4 puis « System » (0x423709(3)) ; « Ordre » est masqué avec un seul personnage ✅. Disposition des fenêtres relevée sur les captures du jeu original : choix du personnage (avec « MP x / y » pour Magie), emplacements STRINGS 10-14, listes d'objets de 8 lignes avec « (nombre) », « ( page /pages ) » et boutons << >>, fenêtre Status 477 × 229.
+System (0x423709(4)) : Save Game, Load Game, Screen Mode, Version, Exit.
+
+**Sauvegarde** : dans le menu System, et aussi par la commande 52 avec p1 ∉ {11, 12} ouvre la boîte « Save game » de Windows (0x432F43 → 0x4247E5, fichiers `*.sav`) ; Wolf a 8 points de sauvegarde (p1 = 0). Le chargement se fait au démarrage (0x41FC50 → 0x424957, « This is an old save game » si la version diffère) ⬜.
 
 ## Installeur (pour mémoire)
 

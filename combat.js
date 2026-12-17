@@ -89,7 +89,34 @@ function tintDirect() {
 // personnages). Les suivants ne combattent pas ; ils gagnent la moitié de l'EXP à la victoire (0x42D498).
 function fighters() { return partyChars().slice(0, 4); }
 // qui choisit, PV et PM, état en gris. Positions relevées sur la vidéo du jeu original.
+// Interface moderne (option du menu Système) : même fenêtre, une ligne de 22 px par combattant, sans en-têtes :
+// nom, jauge de PV rouge et de PM bleue avec leurs valeurs, état en gris ; la ligne du personnage qui choisit est
+// surlignée comme une ligne choisie des menus.
+const BROW = 22;
+function drawBattleStatusM(w) {
+  const b = G.battle, x = w.x, y = w.y, tr = $('transp').checked;
+  ui.font = SMALL; ctx.font = SMALL;               // ctx sert à mesurer les textes (fitText)
+  fighters().forEach((c, i) => {
+    const ty = y + 6 + i * BROW, on = i === b.cur;
+    if (on) { ui.fillStyle = tr ? 'rgba(255,255,255,0.3)' : '#000080'; ui.fillRect(x + 4, ty - 1, w.w - 8, BROW); }
+    const t = (s, tx) => on && !tr ? (ui.fillStyle = '#fff', ui.fillText(s, tx, ty + 3)) : drawText(s, tx, ty + 3);
+    t(fitText(c.name, 112), x + 12);
+    t(TX('HP', 'PV'), x + 130); gaugeBar(x + 156, ty + 1, 100, c.hp, c.maxHp, '#e02828');
+    ui.textAlign = 'right'; t(`${c.hp}/${c.maxHp}`, x + 326); ui.textAlign = 'left';
+    t(TX('MP', 'PM'), x + 336); gaugeBar(x + 362, ty + 1, 70, c.mp, c.maxMp, '#2f6bff');
+    ui.textAlign = 'right'; t(`${c.mp}/${c.maxMp}`, x + 486); ui.textAlign = 'left';
+    if (c.hp <= 0 || c.state) {                    // état : gris clair ombré (le gris de greyText se perd sur la neige)
+      const st = fitText(stateName(c), 92);
+      if (tr) { ui.fillStyle = '#000'; ui.fillText(st, x + 499, ty + 4); ui.fillStyle = '#d0d0d0'; ui.fillText(st, x + 498, ty + 3); }
+      else if (on) { ui.fillStyle = '#c0c0c0'; ui.fillText(st, x + 498, ty + 3); }
+      else greyText(st, x + 498, ty + 3);
+    }
+  });
+  ctx.font = FONT;
+  ui.font = FONT;
+}
 function drawBattleStatus(w) {
+  if (modernUI()) { drawBattleStatusM(w); return; }
   const b = G.battle, chars = fighters(), x = w.x, y = w.y;
   drawText(TX('Name', 'Nom'), x + 85, y + 9); drawText(TX('Hp', 'PV'), x + 247, y + 9); drawText(TX('Mp', 'PM'), x + 346, y + 9); drawText(TX('Status', 'État'), x + 485, y + 9);
   ui.fillStyle = $('transp').checked ? '#fff' : '#000'; ui.fillRect(x + 11, y + 26, 586, 1);
@@ -386,12 +413,43 @@ async function battleItem(A, id, t) {
 const canChoose = c => c.hp > 0 && !(c.state & 0x12);      // ni inconscient, ni paralysé, ni endormi (0x427747)
 // Liste de cibles (0x42DD9B) : 160 px de large, centrée en hauteur sur la souris (y = 250 au clavier)
 async function pickTarget(list, x) {
+  if (modernUI()) return pickTargetM(list);
   const t = G.lastClick && performance.now() - G.lastClick.t < 600 ? G.lastClick.y : 250;
   const h = list.length * MROW + 4, y = Math.max(0, Math.min(SCREEN_H - h, Math.round(t - h / 2 - 10)));
   const w = menuWin({ x, y, w: 160, items: list.map(([name]) => name) });
   const k = await pick(w);
   closeWin(w);
   return k < 0 ? -1 : list[k][1];
+}
+// Interface moderne : la cible se désigne sur l'écran. Monstres : flèche au-dessus du monstre et son nom dans une
+// fenêtre en haut ; flèches du clavier ou clic sur le monstre. Alliés : la ligne du personnage dans la fenêtre de
+// l'équipe, entourée.
+async function pickTargetM(list) {
+  if (!list.length) return -1;
+  const mon = list[0][1] >= 100, saved = G.msg; G.msg = null;
+  const monOf = e => G.battle.mons[e[1] - 100];
+  const w = menuWin({ x: 92, y: 10, w: 456, h: 34, items: list.map(e => e[0]), placed: true, horiz: true, bare: !mon,
+    draw: mon ? drawMonTarget : drawAllyTarget });
+  w.list = list;
+  if (mon) w.itemAt = (px, py) => list.findIndex(e => { const m = monOf(e); return m.pic && px >= m.x && px < m.x + m.pic.width && py >= m.y && py < m.y + m.pic.height; });
+  else { w.x = 20; w.y = 362; w.w = 600; w.h = 100; w.itemAt = (px, py) => { if (px < 20 || px >= 620) return -1; const r = Math.floor((py - 368) / BROW); return r >= 0 && r < list.length ? r : -1; }; }
+  const k = await pick(w);
+  closeWin(w); G.msg = saved;
+  return k < 0 ? -1 : list[k][1];
+}
+function drawMonTarget(w) {
+  const e = w.list[w.sel], m = e && G.battle.mons[e[1] - 100];
+  if (!m) return;
+  ui.textAlign = 'center'; drawText(m.name, w.x + w.w / 2, w.y + 8); ui.textAlign = 'left';
+  const cx = m.x + (m.pic ? m.pic.width / 2 : 32), ty = Math.max(48, m.y - 16 + Math.round(Math.sin(performance.now() / 160) * 3));
+  ui.beginPath(); ui.moveTo(cx - 10, ty); ui.lineTo(cx + 10, ty); ui.lineTo(cx, ty + 13); ui.closePath();
+  ui.fillStyle = '#fff'; ui.fill(); ui.strokeStyle = '#000'; ui.lineWidth = 1.5; ui.stroke();
+}
+function drawAllyTarget(w) {
+  const i = w.list[w.sel] ? w.list[w.sel][1] : -1;
+  if (i < 0) return;
+  ui.strokeStyle = $('transp').checked ? '#fff' : '#000080'; ui.lineWidth = 3;
+  ui.strokeRect(w.x + 3, w.y + 5 + i * BROW, w.w - 6, BROW);
 }
 function monsterTargets(x) {                                 // monstres debout, de gauche à droite
   return G.battle.mons.map((m, i) => [m.name, 100 + i, m]).filter(e => e[2].hp > 0 && !e[2].gone).sort((p, q) => p[2].x - q[2].x);
@@ -409,7 +467,10 @@ async function chooseCommands(b) {
   b.acts = chars.map(() => ({ action: -1 }));
   let i = chars.findIndex(canChoose);
   if (i < 0) return;
-  const cmd = menuWin({ x: 13, y: 286, w: 504, items: [STR(5), STR(1), STR(0), STR(6), STR(7)] });
+  const mod = modernUI();                                     // interface moderne : colonne au-dessus de l'équipe, à gauche
+  const cmd = menuWin(Object.assign({ items: [STR(5), STR(1), STR(0), STR(6), STR(7)], placed: true },
+    mod ? { x: 20, y: 248, w: 160 } : { x: 13, y: 286, w: 504 }));
+  const LIST = mod ? { x: 190, y: 52, w: 280, h: 210 } : { x: 80, y: 170, w: 240, h: 210 };
   while (i < chars.length) {
     const A = chars[i];
     b.cur = i; cmd.sel = 0;
@@ -425,7 +486,7 @@ async function chooseCommands(b) {
     else if (k === 1) {
       const ids = knownMagic(A);
       if (!ids.length) { await notice(STR(94)); continue; }
-      const w = menuWin({ x: 80, y: 170, w: 240, h: 210, rows: 8, paged: true, items: ids.map(id => [G.magic[id].name, String(G.magic[id].c)]) });
+      const w = menuWin(Object.assign({ rows: 8, paged: true, placed: true, items: ids.map(id => [G.magic[id].name, String(G.magic[id].c)]) }, LIST));
       const m = await pick(w);
       if (m < 0) { closeWin(w); continue; }
       const tg = await magicTarget(G.magic[ids[m]].a);
@@ -435,7 +496,7 @@ async function chooseCommands(b) {
     } else if (k === 2) {
       const ids = G.inventory.map((n, id) => n > 0 && G.items[id] && G.items[id].b >= 6 ? id : -1).filter(id => id >= 0);   // 0x426B6E (mode 7)
       if (!ids.length) { await notice(STR(92)); continue; }
-      const w = menuWin({ x: 80, y: 170, w: 240, h: 210, rows: 8, paged: true, items: ids.map(id => [G.items[id].name, String(G.inventory[id])]) });
+      const w = menuWin(Object.assign({ rows: 8, paged: true, placed: true, items: ids.map(id => [G.items[id].name, String(G.inventory[id])]) }, LIST));
       const m = await pick(w);
       if (m < 0) { closeWin(w); continue; }
       const it = G.items[ids[m]];

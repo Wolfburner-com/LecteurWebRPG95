@@ -1547,6 +1547,7 @@ function menuMove(w, d) {
     if (p !== w.page) { w.page = p; w.sel = Math.min(p * w.rows, n - 1); }
     return;
   }
+  if (w.horiz && (d === 1 || d === 3)) d = d === 1 ? 2 : 0;   // gauche / droite : élément précédent ou suivant
   if (d !== 0 && d !== 2) return;
   let s = w.sel;
   for (let k = 0; k < n; k++) {
@@ -1557,6 +1558,7 @@ function menuMove(w, d) {
   if (w.paged) w.page = Math.floor(s / w.rows);
 }
 function winItemAt(w, px, py) {              // ligne sous la souris (-1 si aucune), en pixels du jeu
+  if (w.itemAt) return w.itemAt(px, py);
   if (px < w.x || px >= w.x + w.w) return -1;
   const r = Math.floor((py - w.y - 2) / (w.rowH || MROW));
   if (r < 0 || r >= w.rows) return -1;
@@ -1692,16 +1694,18 @@ function drawCard(a, x, y, ww, h, o = {}) {
   gauges(c, x + 60, top + 26, x + 96, 210, x + ww - 13);
   ui.font = FONT;
 }
+function gaugeBar(bx, ry, bw, v, m, col) {   // une jauge : cadre selon le style des fenêtres, remplissage col
+  if ($('transp').checked) { ui.strokeStyle = '#fff'; ui.lineWidth = 1; ui.strokeRect(bx + 0.5, ry + 4.5, bw, 9); }
+  else { ui.fillStyle = '#808080'; ui.fillRect(bx, ry + 4, bw + 1, 1); ui.fillRect(bx, ry + 4, 1, 10);
+    ui.fillStyle = '#fff'; ui.fillRect(bx + 1, ry + 5, bw, 9); }
+  ui.fillStyle = col;
+  ui.fillRect(bx + 2, ry + 6, Math.round((bw - 3) * Math.max(0, Math.min(1, m ? v / m : 0))), 6);
+}
 function gauges(c, lx, y, bx, bw, rx) {      // PV puis PM : libellé, jauge, valeurs (police SMALL)
-  const tr = $('transp').checked;
   [[TX('HP', 'PV'), c.hp, c.maxHp, '#e02828'], [TX('MP', 'PM'), c.mp, c.maxMp, '#2f6bff']].forEach(([l, v, m, col], j) => {
     const ry = y + j * 22;
     drawText(l, lx, ry);
-    if (tr) { ui.strokeStyle = '#fff'; ui.lineWidth = 1; ui.strokeRect(bx + 0.5, ry + 4.5, bw, 9); }
-    else { ui.fillStyle = '#808080'; ui.fillRect(bx, ry + 4, bw + 1, 1); ui.fillRect(bx, ry + 4, 1, 10);
-      ui.fillStyle = '#fff'; ui.fillRect(bx + 1, ry + 5, bw, 9); }
-    ui.fillStyle = col;
-    ui.fillRect(bx + 2, ry + 6, Math.round((bw - 3) * Math.max(0, Math.min(1, m ? v / m : 0))), 6);
+    gaugeBar(bx, ry, bw, v, m, col);
     rightText(`${v}/${m}`, rx, ry);
   });
 }
@@ -1786,7 +1790,7 @@ function wearers(id) {                         // membres de l'équipe qui peuve
 }
 // Sorts : hors combat, seuls les soins, les états, la téléportation et la fuite ont un effet (0x428EE3)
 const magicField = t => (t >= 11 && t <= 16) || t === 20 || t === 21;
-function magicTarget(t) {
+function magicTargetText(t) {
   return t === 11 || (t >= 13 && t <= 16) ? TX('One ally', 'Un allié') : t === 12 ? TX('Whole party', "Toute l'équipe")
     : t === 20 ? TX('A place', 'Un lieu') : t === 21 ? TX('The party', "L'équipe") : TX('Enemies', 'Les ennemis');
 }
@@ -1799,7 +1803,7 @@ function magicEffect(m) {
     : TX('Battle only', 'En combat seulement');
 }
 function magicRows(m) {
-  return [[TX('Effect', 'Effet'), magicEffect(m)], [TX('Target', 'Cible'), magicTarget(m.a)], [TX('Outside battle', 'Hors combat'), yesNo(magicField(m.a))]];
+  return [[TX('Effect', 'Effet'), magicEffect(m)], [TX('Target', 'Cible'), magicTargetText(m.a)], [TX('Outside battle', 'Hors combat'), yesNo(magicField(m.a))]];
 }
 // Objets : types 0-4 équipement, 5 objet spécial, 6-17 effets (0x4285E3), 18 et plus parchemins (magie n° type − 18)
 function itemUsable(id) {
@@ -1817,7 +1821,7 @@ function itemRows(id) {
     : t === 10 ? TX(`Revives (${Math.min(v, 100)} % HP)`, `Réveille (${Math.min(v, 100)} % des PV)`)
     : t <= 17 ? `${stat} +${v}` : m ? TX(`Casts ${m.name}`, `Lance ${m.name}`) : '—';
   const second = t <= 4 ? [TX('Worn by', 'Portée par'), wearers(id)]
-    : [TX('Target', 'Cible'), t === 5 ? '—' : t <= 17 ? TX('One character', 'Un personnage') : m ? magicTarget(m.a) : '—'];
+    : [TX('Target', 'Cible'), t === 5 ? '—' : t <= 17 ? TX('One character', 'Un personnage') : m ? magicTargetText(m.a) : '—'];
   const sell = t === 5 || price <= 1 ? TX('Cannot be sold', 'Invendable') : `${Math.trunc(price / 2)} ${G.rpg.goldUnit}`;
   return [[TX('Effect', 'Effet'), eff], second, [TX('In battle', 'En combat'), yesNo(t >= 6)], [TX('Sell price', 'Prix de vente'), sell]];
 }

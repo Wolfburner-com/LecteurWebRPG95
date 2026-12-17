@@ -2,6 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>RPG Maker 95 – Lecteur</title>
 <style>
   :root { --bg:#14161c; --panel:#1d2029; --line:#2c303c; --txt:#e6e6e6; --dim:#9aa0ad; --acc:#e0b04a; }
@@ -31,6 +32,35 @@
   body.pub header, body.pub #side { display:none; }
   body.pub #app { grid-template-columns:1fr; grid-template-rows:1fr; }
   body.pub #view, body.pub #drop { background:#000; }
+  /* Mode tactile (smartphone, tablette) : croix directionnelle à gauche, Action et Menu à droite */
+  #tactile, #fsBtn, #touchStart { display:none; }
+  body.tactile { touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; overscroll-behavior:none; }
+  body.tactile #tactile { display:block; }
+  body.tactile:not(.fs) #fsBtn.ok { display:block; }
+  @media (orientation: portrait) {         /* portrait : le jeu en haut, les commandes en bas, le bouton plein écran entre les deux */
+    body.tactile #view { align-items:flex-start; }
+    body.tactile #fsBtn { top:auto; right:50%; transform:translateX(50%); bottom:calc(5vmin + min(40vmin, 220px) + 16px); }
+  }
+  #pad { position:fixed; left:calc(env(safe-area-inset-left) + 3vmin); bottom:5vmin; width:min(40vmin, 220px); height:min(40vmin, 220px);
+         display:grid; grid-template:1fr 1fr 1fr / 1fr 1fr 1fr; touch-action:none; z-index:20; }
+  #pad div, .tbtn { background:rgba(255,255,255,0.18); border:2px solid rgba(255,255,255,0.45); color:rgba(255,255,255,0.85);
+         display:flex; align-items:center; justify-content:center; font:bold 20px system-ui,sans-serif; }
+  #pad div { border-radius:8px; }
+  #pad div.on, .tbtn.on { background:rgba(255,255,255,0.45); }
+  #pad .h { grid-area:1/2; } #pad .g { grid-area:2/1; } #pad .d { grid-area:2/3; } #pad .b { grid-area:3/2; }
+  #pad .c { grid-area:2/2; background:rgba(255,255,255,0.08); border-color:rgba(255,255,255,0.2); }
+  #boutons { position:fixed; right:calc(env(safe-area-inset-right) + 3vmin); bottom:5vmin; width:min(40vmin, 220px); height:min(40vmin, 220px); z-index:20; }
+  .tbtn { position:absolute; border-radius:50%; touch-action:none; }
+  #btnA { right:0; top:8%; width:52%; height:52%; font-size:min(5vmin, 22px); }
+  #btnM { left:0; bottom:0; width:40%; height:40%; font-size:min(3.6vmin, 16px); }
+  #fsBtn { position:fixed; top:calc(env(safe-area-inset-top) + 2vmin); right:calc(env(safe-area-inset-right) + 2vmin); z-index:21;
+         background:rgba(40,40,40,0.8); color:#fff; border:1px solid #888; border-radius:8px; padding:8px 12px; font:15px system-ui,sans-serif; }
+  body.choix #fsBtn { display:none !important; }
+  #touchStart { position:fixed; left:0; right:0; bottom:3vh; z-index:30; text-align:center; }
+  body.tactile #touchStart.on { display:block; }
+  #touchStart button { margin:6px; padding:14px 22px; font:bold 17px system-ui,sans-serif; border-radius:10px; border:2px solid #fff;
+         background:rgba(20,30,60,0.85); color:#fff; }
+  #touchStart button.sec { font-weight:normal; font-size:15px; background:rgba(20,20,20,0.75); border-color:#888; }
 </style>
 </head>
 <body>
@@ -65,6 +95,12 @@
     <canvas id="cv" width="640" height="480" tabindex="0"></canvas>
     <div id="drop"><div><b>Ouvre le dossier d'un jeu RPG Maker 95</b><br>(celui qui contient le fichier .RPG, les mchip*.bmp, chara.bmp et les eve*.dat)<br><br>Rien n'est envoyé sur Internet : tout est lu dans ton navigateur.</div></div>
   </main>
+  <div id="tactile">
+    <div id="pad"><div class="h">▲</div><div class="g">◀</div><div class="c"></div><div class="d">▶</div><div class="b">▼</div></div>
+    <div id="boutons"><div class="tbtn" id="btnA">Action</div><div class="tbtn" id="btnM">Menu</div></div>
+  </div>
+  <button id="fsBtn">⛶ Plein écran</button>
+  <div id="touchStart"><button id="tsFull">Jouer en plein écran</button><button id="tsWin" class="sec">Jouer sans plein écran</button></div>
   <aside id="side">
     <h2>État</h2>
     <div id="info"></div>
@@ -1917,8 +1953,11 @@ async function logoScreen() {
   const fade = async (a, b) => { for (let i = 1; i <= 10; i++) { G.picture.alpha = a + (b - a) * i / 10; await waitFor({ until: performance.now() + 50 }); } };
   if (G.picture.alpha < 1) await fade(G.picture.alpha, 1);
   G.picture.alpha = 1;
-  G.picture.prompt = TX('Click or press a key to play', 'Cliquez ou appuyez sur une touche pour jouer');
+  const choix = TOUCH && FS_OK;                // écran tactile : on propose le plein écran (boutons sous le logo)
+  G.picture.prompt = choix ? null : TOUCH ? TX('Tap to play', "Touchez l'écran pour jouer") : TX('Click or press a key to play', 'Cliquez ou appuyez sur une touche pour jouer');
+  if (choix) { $('touchStart').classList.add('on'); document.body.classList.add('choix'); }
   await waitFor({});
+  $('touchStart').classList.remove('on'); document.body.classList.remove('choix');
   G.picture.prompt = null;
   await waitFor({ until: performance.now() + (PUB.logo.duree || 0) * 1000 });
   await fade(1, 0);
@@ -2406,6 +2445,7 @@ cv.addEventListener('click', e => {
 cv.addEventListener('contextmenu', e => {   // clic droit : comme Échap (ouvre le menu, ou revient en arrière)
   if (!G) return;
   e.preventDefault();
+  if (TOUCH) return;                       // appui long sur écran tactile : le bouton Menu sert à ça
   if (G.wait && G.wait.menu) menuAnswer(-1);
   else if (G.map && !G.script && !G.wait && !G.menuOpen) G.menuReq = true;
 });
@@ -2466,6 +2506,58 @@ requestAnimationFrame(frame);
 // tools/publier.py copie ce fichier en game.html et y définit window.PUBLICATION (chemin de parametres.json) :
 // seulement l'écran du jeu, réglages hors jeu lus dans ce fichier, jeu chargé depuis le site (liste jeu/liste.json).
 // F : plein écran (Échap y reste la touche du menu, grâce au verrouillage du clavier de Chrome et Edge).
+// Mode tactile (ajout du lecteur) : un appareil dont le seul pointeur est un doigt (pas de souris ni de pavé tactile)
+// est un smartphone ou une tablette. Un PC à écran tactile garde sa souris ou son pavé (any-pointer: fine) : il
+// reste en mode clavier. Les boutons envoient les mêmes touches que le clavier : flèches, Entrée, Échap.
+const TOUCH = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+const FS_OK = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);   // pas sur iPhone (Safari)
+function vkey(code, down, repeat = false) {
+  window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, key: code, repeat, bubbles: true, cancelable: true }));
+}
+async function enterFullscreen() {
+  const el = document.documentElement;
+  try { if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' }); else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen(); } catch (e) {}
+  try { await screen.orientation.lock('landscape'); } catch (e) {}   // le jeu est en 4:3 : paysage
+}
+function setupTouch() {
+  document.body.classList.add('tactile');
+  if (FS_OK) $('fsBtn').classList.add('ok');
+  const fsState = () => { document.body.classList.toggle('fs', !!(document.fullscreenElement || document.webkitFullscreenElement)); fitCanvas(); };
+  document.addEventListener('fullscreenchange', fsState); document.addEventListener('webkitfullscreenchange', fsState);
+  $('fsBtn').addEventListener('click', enterFullscreen);
+  $('tsFull').addEventListener('click', () => { enterFullscreen(); keyWait(); });
+  $('tsWin').addEventListener('click', () => keyWait());
+  // Croix : la direction suit le doigt (on peut glisser d'une flèche à l'autre) ; répétition comme une touche tenue
+  const pad = $('pad'), codes = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'], cls = ['h', 'd', 'b', 'g'];
+  let cur = null, timer = null;
+  const set = code => {
+    if (code === cur) return;
+    clearTimeout(timer); timer = null;
+    if (cur) { vkey(cur, false); pad.querySelector('.' + cls[codes.indexOf(cur)]).classList.remove('on'); }
+    cur = code;
+    if (!cur) return;
+    pad.querySelector('.' + cls[codes.indexOf(cur)]).classList.add('on');
+    vkey(cur, true);
+    const rep = () => { if (cur === code) { vkey(code, true, true); timer = setTimeout(rep, 110); } };
+    timer = setTimeout(rep, 380);
+  };
+  const dir = e => {
+    const r = pad.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+    if (Math.hypot(dx, dy) < r.width * 0.12) return null;            // centre : rien
+    return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'ArrowRight' : 'ArrowLeft') : (dy > 0 ? 'ArrowDown' : 'ArrowUp');
+  };
+  pad.addEventListener('pointerdown', e => { e.preventDefault(); try { pad.setPointerCapture(e.pointerId); } catch (x) {} set(dir(e)); });
+  pad.addEventListener('pointermove', e => { if (cur !== null || e.buttons) set(dir(e)); });
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(t, () => set(null));
+  // Action = Entrée, Menu = Échap (ouvre le menu, ou revient en arrière)
+  for (const [id, code] of [['btnA', 'Enter'], ['btnM', 'Escape']]) {
+    const b = $(id);
+    b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (x) {} b.classList.add('on'); vkey(code, true); });
+    for (const t of ['pointerup', 'pointercancel']) b.addEventListener(t, () => { if (b.classList.contains('on')) { b.classList.remove('on'); vkey(code, false); } });
+  }
+  for (const el of [pad, $('boutons')]) el.addEventListener('contextmenu', e => e.preventDefault());
+}
+if (TOUCH) setupTouch();
 async function toggleFullscreen() {
   if (document.fullscreenElement) { if (navigator.keyboard) navigator.keyboard.unlock(); await document.exitFullscreen(); return; }
   try { await document.documentElement.requestFullscreen(); if (navigator.keyboard) await navigator.keyboard.lock(['Escape']); } catch (e) {}

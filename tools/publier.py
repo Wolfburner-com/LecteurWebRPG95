@@ -30,10 +30,13 @@ def efface_lecture_seule(fonction, chemin, _erreur):
 
 
 def copie(src, dst):
-    """Copie le contenu seulement, sans l'attribut lecture seule de l'original."""
+    """Copie le contenu et la date de modification, sans l'attribut lecture seule de l'original.
+    Garder la date permet à un outil de synchronisation de n'envoyer que les fichiers qui ont changé."""
     if os.path.isdir(dst):
         dst = os.path.join(dst, os.path.basename(src))
     shutil.copyfile(src, dst)
+    st = os.stat(src)
+    os.utime(dst, ns=(st.st_atime_ns, st.st_mtime_ns))
 
 
 def main():

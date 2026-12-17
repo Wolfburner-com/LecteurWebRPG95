@@ -712,6 +712,8 @@ const SON = (() => {
   return {
     useBankFile, useStoredBank, useDefaultBank, forgetBank, storedBankName, setBank, parseBank,
     get bankName() { return bankName; },
+    get bankPresets() { return bank ? bank.presets.size : 0; },
+    bankError: null,                                                  // raison d'un échec de chargement (version publiée)
     get debug() { return { ctx, master }; },   // pour les tests (niveau du signal)
     setFolder(fn) { getFile = fn; cache.clear(); },
     audio, play, stop, stopMusic, se, sys, save, restore, setVolume, setMuted,

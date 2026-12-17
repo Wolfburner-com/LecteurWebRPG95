@@ -647,7 +647,7 @@ if (DEBUG) {
       + `canevas ${cv.width}×${cv.height} dpr ${devicePixelRatio} : ${lost(dctx)} · travail : ${lost(ctx)} · perdu ${DBG.lost}, rendu ${DBG.restored}, recréé ${DBG.reset}\n`
       + (G ? `carte ${G.map ? G.map.name : '—'} · script ${G.script ? G.script.name.slice(0, 30) : '—'} · attente ${G.wait ? Object.keys(G.wait).join(',') : '—'}`
         + ` · trans ${G.trans ? 'oui' : 'non'} · msg ${G.msg ? 'oui' : 'non'} · scr ${G.scr} · pal ${G.pal} ${G.palMix ? 'fondu ' + G.palMix.k : ''}\n` : 'pas de partie\n')
-      + `son ${SON.debug.ctx ? SON.debug.ctx.state : 'pas démarré'}\n` + DBG.errs.slice(-4).join('\n');
+      + `son ${SON.debug.ctx ? SON.debug.ctx.state : 'pas démarré'} · banque : ${SON.bankName ? `${SON.bankName} (${SON.bankPresets} instruments)` : 'aucune, synthé simple'}${SON.bankError ? ' · erreur : ' + SON.bankError : ''}\n` + DBG.errs.slice(-4).join('\n');
     DBG.ms = 0; DBG.max = 0;
   }, 500);
 }
@@ -3073,7 +3073,12 @@ async function startPublication() {
   if (PUB.logo) try { PRE = Object.assign(await logoLayout(PUB.logo.image), { t0: performance.now(), alpha: 0, done: 0, total: 0 }); $('drop').style.display = 'none'; } catch (e) {}
   const liste = (await (await fetch(PUB.jeu + 'liste.json')).json()).map(x => typeof x === 'string' ? [x, undefined] : x);
   for (const [, t] of liste) prog.total += t || 0;
-  const bank = PUB.banque ? get(PUB.banque).then(b => SON.useBankFile(new File([b], baseName(PUB.banque)), false)).catch(() => SON.setBank(null)) : SON.setBank(null);
+  // Banque d'instruments : un 2e essai si le téléchargement ou la lecture échoue ; sinon synthé simple, et la raison
+  // est gardée pour ?debug (SON.bankError) et la console (des joueurs entendaient le synthé sans savoir pourquoi)
+  const bankTry = () => get(PUB.banque).then(b => SON.useBankFile(new File([b], baseName(PUB.banque)), false));
+  const bank = PUB.banque ? bankTry().catch(e => { console.warn('Banque, 1er essai :', e); return bankTry(); })
+    .catch(e => { SON.setBank(null); SON.bankError = String(e && e.message || e); console.error('Banque d\'instruments non chargée :', e); })
+    : SON.setBank(null);
   const files = await Promise.all(liste.map(async ([nom, t]) => new File([await get(PUB.jeu + encodeURIComponent(nom), t)], nom)));
   await bank;
   await openFolder(files);

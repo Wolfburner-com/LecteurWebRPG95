@@ -58,6 +58,7 @@
       <option value="stored" hidden></option>
       <option value="file">Choisir gm.dls ou un .sf2…</option>
     </select><input type="file" id="bankFile" accept=".dls,.sf2" hidden></label>
+    <label class="chk" title="Curseurs de souris de l'exe du jeu : flèche, main au-dessus des menus, « Auto Battle » en combat automatique. Décoché : curseurs du système."><input type="checkbox" id="curs" checked> Curseurs du jeu</label>
     <label class="chk" title="Un clic sur la carte y place le héros"><input type="checkbox" id="clickTp"> Clic = téléporter</label>
   </header>
   <main id="view">
@@ -183,6 +184,7 @@ async function openFolder(list, splash = true) {
   $('log').innerHTML = '';
   G.fileList = list;
   cv.focus();
+  loadCursors();
   if (splash) { if (PUB && PUB.logo) await logoScreen(); await splashScreens(); }
   await titleScreen();
 }
@@ -578,6 +580,7 @@ function frame(now) {
   if (G.loading) G.acc = 0;
   while (G.acc >= T && !G.wait && !G.trans && !G.menuOpen) { G.acc -= T; tick(); }
   render();
+  updateCursor();
   showInfo();
 }
 
@@ -2236,6 +2239,7 @@ window.addEventListener('keydown', e => {
   if (e.code in KEYS || e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Escape') e.preventDefault();
   if (e.target.tagName === 'SELECT') return;
   if (PUB && e.code === 'KeyF' && !e.repeat) { toggleFullscreen(); return; }
+  if (e.code === 'Escape' && G.battle && G.battle.auto) { G.battle.auto = false; updateCursor(); return; }   // 0x42EFC8 : Échap arrête Auto Battle
   if (!G.menuOpen) G.keys.add(e.code);     // les flèches du menu ne font pas marcher le héros
   // appui si bref qu'il commence et finit entre deux lectures du clavier : on le garde jusqu'à la prochaine
   if (e.code in KEYS && !e.repeat) G.tapped.add(e.code);
@@ -2264,6 +2268,45 @@ function screenPoint(e) {              // position de la souris en pixels du jeu
   const r = cv.getBoundingClientRect();
   return [(e.clientX - r.left) * SCREEN_W / r.width, (e.clientY - r.top) * SCREEN_H / r.height];
 }
+// Curseurs de souris de l'exe (ressources RT_CURSOR 1 à 8, dont trois servent) : chaque fenêtre de liste (menus,
+// choix ; nombre de lignes +0x316 ≠ -1) a la main n° 8, les autres fenêtres et l'écran du jeu la flèche n° 7
+// (constructeur 0x41098F, fenêtre principale 0x41A5DF) ; Auto Battle passe l'écran au curseur n° 6 (0x424532)
+// jusqu'à Échap (0x42EFC8) ou la fin du combat (0x42CCE3). Option « Curseurs du jeu » : sinon ceux du système.
+const CURS = { css: {}, mouse: null, cur: null };
+async function loadCursors() {
+  CURS.css = {};
+  let m = new Map();
+  for (const f of G.folder.files.values()) {
+    if (!/\.exe$/i.test(f.name) || f.size > 8e6) continue;
+    m = RPG95.exeCursors(await f.arrayBuffer());
+    if (m.size) break;
+  }
+  if (!m.size && PUB && PUB.curseurs)    // publication : l'exe n'est pas publié, ses curseurs en ont été extraits
+    for (const [n, u] of Object.entries(PUB.curseurs)) try { m.set(+n, await (await fetch(u)).blob()); } catch (e) {}
+  for (const [n, b] of m) {
+    const d = new DataView(await b.slice(10, 14).arrayBuffer());   // point chaud, dans l'entrée du fichier .cur
+    const url = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
+    CURS.css[n] = `url("${url}") ${d.getUint16(0, true)} ${d.getUint16(2, true)}, default`;
+  }
+  CURS.cur = null; updateCursor();
+}
+function overList(px, py) {              // la souris est-elle sur une fenêtre de liste (menu, choix) ?
+  const inR = (x, y, w, h) => px >= x && px < x + w && py >= y && py < y + h;
+  for (const w of G.wins) if (w.items && w.items.length && w.cursor !== false && inR(w.x, w.y, w.w, winHeight(w))) return true;
+  if (G.choice) { const r = choiceRect(); if (inR(r.x, r.y, r.w, r.h)) return true; }
+  return false;
+}
+function updateCursor() {
+  let n = null;
+  if (G && $('curs').checked && CURS.css[7]) {
+    n = 7;
+    if (CURS.mouse && overList(...CURS.mouse)) n = 8;
+    else if (G.battle && G.battle.auto) n = 6;
+  }
+  if (n === CURS.cur) return;
+  CURS.cur = n; cv.style.cursor = n && CURS.css[n] ? CURS.css[n] : '';
+}
+cv.addEventListener('mouseleave', () => { CURS.mouse = null; });
 function choiceAt(px, py) {            // n° de la réponse sous la souris, ou -1
   const ch = G.choice, RH = ch.rowH || LINE_H, P = ch.pad === undefined ? 8 : ch.pad;
   const { x, y, w } = choiceRect(), i = Math.floor((py - (y + P - (ch.pos ? 0 : 1))) / RH);
@@ -2272,6 +2315,7 @@ function choiceAt(px, py) {            // n° de la réponse sous la souris, ou 
 // Ajout du lecteur (l'original ne gère que le clavier) : un clic n'importe où dans l'écran passe un message ou
 // une attente de touche ; dans un choix, un clic sur une réponse la choisit, et la souris la met en surbrillance.
 cv.addEventListener('mousemove', e => {
+  CURS.mouse = screenPoint(e); updateCursor();
   if (G && G.wait && G.wait.menu) { const i = winItemAt(G.wait.menu, ...screenPoint(e)); if (i >= 0) G.wait.menu.sel = i; return; }
   if (!G || !G.choice) return;
   const i = choiceAt(...screenPoint(e));
@@ -2355,6 +2399,8 @@ $('bankFile').addEventListener('change', async e => {
 if (!window.PUBLICATION) initBank();
 // Option « Textes en français » : gardée d'une visite à l'autre
 $('fr').checked = localStorage.getItem('rpg95-fr') !== '0';
+$('curs').checked = localStorage.getItem('rpg95-curs') !== '0';
+$('curs').addEventListener('change', () => { localStorage.setItem('rpg95-curs', $('curs').checked ? '1' : '0'); updateCursor(); cv.focus(); });
 $('fr').addEventListener('change', () => { localStorage.setItem('rpg95-fr', $('fr').checked ? '1' : '0'); cv.focus(); });
 $('dir').addEventListener('change', e => { if (e.target.files.length) openFolder(e.target.files); });
 $('view').addEventListener('dragover', e => e.preventDefault());
@@ -2377,9 +2423,10 @@ async function startPublication() {
   const msg = t => { $('drop').innerHTML = '<div>' + escapeHtml(t) + '</div>'; };
   msg('Chargement…');
   PUB = Object.assign({ textesFrancais: true, couleurs256: true, topHorloge: 31.25, volume: 80, banque: 'sons/banque.sf2',
-    jeu: 'jeu/', logo: null, demarrage: [] }, await (await fetch(window.PUBLICATION)).json());
+    jeu: 'jeu/', logo: null, demarrage: [], curseursJeu: true, curseurs: {} }, await (await fetch(window.PUBLICATION)).json());
   if (PUB.titre) document.title = PUB.titre;
   $('fr').checked = !!PUB.textesFrancais; $('pal256').checked = !!PUB.couleurs256; $('clickTp').checked = false;
+  $('curs').checked = PUB.curseursJeu !== false;
   const t = String(PUB.topHorloge);
   if (![...$('tick').options].some(o => o.value === t)) $('tick').add(new Option(t + ' ms', t));
   $('tick').value = t;

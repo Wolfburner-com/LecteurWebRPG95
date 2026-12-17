@@ -563,3 +563,10 @@ Table jeu + 0xB496 : 10 entrées de 10 octets { u16 n° de l'événement, u32 ca
 **Descente** (0x420ABE : commande 48, ou touche d'action à bord si +0x22 ≠ 7, 0x41FEB8) ✅ : refusée si (vaisseau, classe 5 ou 6) la case du véhicule est occupée ou si son sol n'est pas praticable pour les classes 1 ou 2 (0x461D74 | 0x461D78) ; si la case devant (direction +0x1E) sort d'une carte qui ne boucle pas ; si cette case est occupée ou si son sol n'est pas praticable à pied (0x461D70). La case est vue par 0x41C58D : −2 si un acteur du plan 1 l'occupe, la tuile d'un événement du plan 0, sinon la tuile de la carte. Sinon : l'équipe revient sur la case du véhicule, dans sa direction ; le héros (+0x22 = 7, +0x52 = 0x19) fait un pas devant ; véhicule +0x22 = 0 ; 0x46DC2C = 1 ; jeu + 0x1DE = 0. Puis le héros attend, pas après pas, jusqu'à ce que le dernier membre attende (état 0x30 → 0x42062B) : +0x22 = 5, 0x46DC2C = 0, champs de page du véhicule rétablis (0x41E206) et son n° rendu, musique système n° classe du héros, arrivée sur la case (0x421279(1)), le script reprend. Commande 48 refusée : le script s'arrête (0x4324F3).
 
 Wolf : bateau (événement 515, classe 4, carte du monde) pour une traversée scriptée ; vaisseau (événement 349, classe 6, carte « Top ») qui vole jusqu'à la carte « Ciel », où l'événement 509 le fait atterrir.
+
+## Curseurs de souris ✅
+L'exe contient 8 curseurs (RT_CURSOR 1 à 8, 32 × 32, noir et blanc) ; trois servent, posés par 0x43FB64 (SetCursor de la fenêtre) :
+- n° 7, flèche : fenêtre principale (0x41A5DF, 0x41E493) et fenêtres sans lignes à choisir (message) ;
+- n° 8, main : fenêtres de liste (constructeur 0x41098F : nombre de lignes +0x316 ≠ -1), menus et choix ;
+- n° 6, « AUTO BATTLE » : commande Auto Battle (0x424532, drapeau +0xB7A2), jusqu'à Échap (0x42EFC8) ou la fin du combat (0x42CCE3).
+Les n° 1 à 5 ne sont jamais chargés. Le lecteur les lit dans l'exe du joueur ; la publication les extrait en `curseurs/n.cur`.

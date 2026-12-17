@@ -2307,7 +2307,7 @@ window.addEventListener('keydown', e => {
   if (G.choice && e.code in KEYS) { moveChoice(KEYS[e.code]); return; }
   if (ok) {
     if (G.wait) keyWait();
-    else if (G.hero.routeMode === 0x1c && !G.menuOpen && !playerLocked()) {
+    else if (G.map && G.hero.routeMode === 0x1c && !G.menuOpen && !playerLocked()) {   // pas de carte : écrans de démarrage
       if (G.aboard && G.hero.move !== 7) { if (!G.script && G.hero.sub === 0) alight(); }   // 0x41FEB8 : descendre
       else action(false);
     }

@@ -2347,28 +2347,28 @@ function screenPoint(e) {              // position de la souris en pixels du jeu
 const CURS = { css: {}, mouse: null, cur: null };
 // Curseurs du lecteur, dessinés ici en pixel art (ils ne viennent pas de l'exe) : 7 flèche, 8 main au-dessus des
 // listes, 6 « AUTO » pendant le combat automatique. Les numéros sont ceux des curseurs de l'exe qu'ils remplacent
-// (même usage : voir FORMAT.md, « Curseurs de souris »). K contour, W blanc, Y or, D or sombre, R rouge.
+// (même usage : voir FORMAT.md, « Curseurs de souris »). Noir et blanc seulement : K noir, W blanc.
 const CURSOR_ART = {
   7: { hot: [0, 0], rows: [
-    'K..........', 'KK.........', 'KYK........', 'KWYK.......', 'KWYYK......', 'KWYYYK.....', 'KWYYYYK....', 'KWYYYYYK...',
-    'KWYYYYYYK..', 'KWYYYYYYYK.', 'KWYYYYKKKKK', 'KWYKYYK....', 'KYK.KYYK...', 'KK..KYYK...', 'K....KYYK..', '.....KYYK..',
+    'K..........', 'KK.........', 'KWK........', 'KWWK.......', 'KWWWK......', 'KWWWWK.....', 'KWWWWWK....', 'KWWWWWWK...',
+    'KWWWWWWWK..', 'KWWWWWWWWK.', 'KWWWWWKKKKK', 'KWWKWWK....', 'KWK.KWWK...', 'KK..KWWK...', 'K....KWWK..', '.....KWWK..',
     '......KK...'] },
   8: { hot: [5, 0], rows: [
     '.....KK.........', '....KWWK........', '....KWWK........', '....KWWK........', '....KWWK........', '....KWWKKK......',
     '....KWWKWWKK....', '....KWWKWWKWKK..', '.KK.KWWKWWKWKWK.', 'KWWKKWWWWWWWWWK.', 'KWWWKWWWWWWWWWK.', '.KWWWWWWWWWWWWK.',
-    '..KWWWWWWWWWWWK.', '..KWWWWWWWWWWK..', '...KWWWWWWWWWK..', '....KWWWWWWWK...', '....KYYYYYYYK...', '....KDDDDDDDK...',
+    '..KWWWWWWWWWWWK.', '..KWWWWWWWWWWK..', '...KWWWWWWWWWK..', '....KWWWWWWWK...', '....KKKKKKKKK...', '....KWWWWWWWK...',
     '....KKKKKKKKK...'] },
 };
-{ // « AUTO » : la flèche, et une étiquette rouge en bas à droite (lettres de 3 × 5)
+{ // « AUTO » : la flèche, et une étiquette noire en bas à droite (lettres de 3 × 5)
   const g = { A: ['.W.', 'W.W', 'WWW', 'W.W', 'W.W'], U: ['W.W', 'W.W', 'W.W', 'W.W', 'WWW'], T: ['WWW', '.W.', '.W.', '.W.', '.W.'], O: ['WWW', 'W.W', 'W.W', 'W.W', 'WWW'] };
   const rows = Array.from({ length: 30 }, (_, y) => (CURSOR_ART[7].rows[y] || '').padEnd(32, '.').split(''));
   for (let y = 0; y < 9; y++) for (let x = 0; x < 19; x++)
-    rows[20 + y][12 + x] = y === 0 || y === 8 || x === 0 || x === 18 ? 'K' : 'R';
+    rows[20 + y][12 + x] = y === 0 || y === 8 || x === 0 || x === 18 ? 'W' : 'K';
   [...'AUTO'].forEach((c, i) => g[c].forEach((l, y) => [...l].forEach((p, x) => { if (p === 'W') rows[22 + y][14 + i * 4 + x] = 'W'; })));
   CURSOR_ART[6] = { hot: [0, 0], rows: rows.map(r => r.join('')) };
 }
 function makeCursors() {
-  const col = { K: '#000', W: '#fff', Y: '#f0c840', D: '#a07018', R: '#c01818' };
+  const col = { K: '#000', W: '#fff' };
   for (const [n, { hot, rows }] of Object.entries(CURSOR_ART)) {
     const c = document.createElement('canvas'); c.width = c.height = 32;
     const x = c.getContext('2d');

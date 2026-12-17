@@ -2450,6 +2450,16 @@ function chooseFile() {                    // boîte « Ouvrir » : File System 
     i.click();
   });
 }
+// Les sauvegardes du lecteur sont du JSON écrit en UTF-8. Jusqu'au 17/12/2026 elles étaient relues en Windows-1252 :
+// « Psychocerbère » devenait « PsychocerbÃ¨re », et une partie resauvegardée gardait ce nom abîmé. fixMojibake le
+// répare : un texte UTF-8 lu en Windows-1252, réencodé en Windows-1252 puis relu en UTF-8, retrouve ses accents.
+function fixMojibake(t) {
+  if (!/[ÃÂÅÆâ][\u0080-\u00ff\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u0192\u02c6\u02dc\u2013-\u2122]/.test(t)) return t;
+  const rev = new Map(); for (let b = 0x80; b < 0x100; b++) rev.set(RPG95.dec.decode(new Uint8Array([b])), b);
+  const out = [];
+  for (const ch of t) { const c = ch.charCodeAt(0); if (c < 0x80) out.push(c); else if (rev.has(ch)) out.push(rev.get(ch)); else return t; }
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(out)); } catch (e) { return t; }
+}
 async function loadGame() {
   const file = await chooseFile();
   if (!file) return false;
@@ -2461,7 +2471,7 @@ async function loadGame() {
     await applySave(s);
     return true;
   }
-  try { s = JSON.parse(RPG95.dec.decode(bytes)); } catch (e) { s = null; }
+  try { s = JSON.parse(new TextDecoder('utf-8').decode(bytes), (k, v) => typeof v === 'string' ? fixMojibake(v) : v); } catch (e) { s = null; }
   if (!s || s.format !== SAVE_FORMAT) { await notice(TX("Can't read this file!!!", 'Impossible de lire ce fichier !!!')); return false; }   // 0x424AE9
   if (s.game !== G.rpg.title) { await notice('Cette sauvegarde est celle d\'un autre jeu.'); return false; }
   await applySave(s);

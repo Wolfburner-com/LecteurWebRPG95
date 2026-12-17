@@ -1597,6 +1597,17 @@ async function menuMain() {
 // même menu et mêmes fenêtres que le jeu (transparentes ou Windows 95), disposés autrement : rubriques en haut à
 // gauche, or en dessous, une fenêtre par personnage à droite (image de chara.bmp, niveau, état, jauges PV / PM), lieu
 // en bas. Les sous-menus s'ouvrent à droite des rubriques.
+// Nom de la carte principale : on remonte l'arbre des cartes du projet (carte fille : +0x2F, sœur suivante : +0x2D)
+// jusqu'à la carte du premier niveau (« Under Bankiz City » → « Bankiz City »)
+function mainMapName(idx) {
+  const by = new Map(G.rpg.maps.map(m => [m.idx, m]));
+  if (!G.mapParent) {
+    G.mapParent = new Map();
+    for (const m of G.rpg.maps) for (let c = m.child, n = 0; c && by.has(c) && n++ < 1000; c = by.get(c).next) G.mapParent.set(c, m.idx);
+  }
+  for (let n = 0; G.mapParent.has(idx) && n++ < 50;) idx = G.mapParent.get(idx);
+  return by.has(idx) ? by.get(idx).name : '';
+}
 function modernUI() { return localStorage.getItem('rpg95-moderne') === '1'; }
 function modernDecor(main) {
   Object.assign(main, { x: 24, y: 24, w: 170 });
@@ -1604,7 +1615,7 @@ function modernDecor(main) {
   out.push(menuWin({ x: 24, y: 168, w: 170, h: 62, items: [], cursor: false, draw: w => {
     drawText(TX('Gold', 'Or'), w.x + 13, w.y + 10); ui.textAlign = 'right'; drawText(`${G.gold} ${G.rpg.goldUnit}`, w.x + w.w - 13, w.y + 32); ui.textAlign = 'left'; } }));
   out.push(menuWin({ x: 24, y: 418, w: 592, h: 40, items: [], cursor: false, draw: w => {
-    drawText(G.map ? G.map.name : '', w.x + 13, w.y + 10);
+    drawText(G.map ? mainMapName(G.map.idx) : '', w.x + 13, w.y + 10);
     ui.font = 'bold 14px Arial, Helvetica, sans-serif'; ui.textAlign = 'right';
     drawText(TX('Enter: select · Esc: close', 'Entrée : choisir · Échap : fermer'), w.x + w.w - 13, w.y + 12);
     ui.textAlign = 'left'; ui.font = FONT; } }));

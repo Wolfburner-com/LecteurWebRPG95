@@ -1881,7 +1881,10 @@ async function menuSystem() {
   if (k === 0) await saveGame();
   else if (k === 1) { if (await loadGame()) return true; }
   else if (k === 2) { if (document.fullscreenElement) document.exitFullscreen(); else $('view').requestFullscreen().catch(() => {}); }
-  else if (k === 3) await flash(`${G.rpg.title} ${G.rpg.version}\nLecteur web RPG Maker 95`, 2);
+  // Version : l'exe montre le titre du projet et la version du format (« RPG Maker 95 1.23 » dans Wolf) ; le
+  // lecteur montre à la place sa version et les crédits (choix de l'utilisateur)
+  else if (k === 3) await flash(TX('Web version V1.0 by Wolfburner\nOriginal translation by Don Miguel. Thanks Don Miguel!',
+    'Version web V1.0 par Wolfburner\nTraduction originale par Don Miguel. Merci Don Miguel !'), 2);
   else if (k === 4) { setTimeout(() => openFolder(G.fileList, false), 0); return true; }   // Exit : le lecteur revient à l'écran d'accueil
   return false;
 }
@@ -1959,7 +1962,9 @@ async function titleScreen() {
   // Ajout du lecteur : « Commandes » (aide des touches), seulement avec un clavier et une souris, pas sur smartphone
   const aide = matchMedia('(any-pointer: fine)').matches;
   for (let sel = 0; ;) {
-    G.choice = { items: aide ? ['Nouveau', 'Charger', TX('Controls', 'Commandes')] : ['Nouveau', 'Charger'], sel, pos: { y, w: 156 }, center: true, rowH: 21, pad: 1 };   // taille relevée sur une capture
+    // libellés de l'exe : « New Game / Load Game » (game.exe anglais), « Nouveau / Charger » (exe de Wolf)
+    const L = [TX('New Game', 'Nouveau'), TX('Load Game', 'Charger')];
+    G.choice = { items: aide ? [...L, TX('Controls', 'Commandes')] : L, sel, pos: { y, w: 156 }, center: true, rowH: 21, pad: 1 };   // taille relevée sur une capture
     await waitFor({ choice: true });
     sel = G.choice.sel;
     G.choice = null;

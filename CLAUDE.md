@@ -68,6 +68,7 @@ Langue du projet, des commentaires et de l'interface : **français**.
   - [ ] modulateurs propres aux instruments SF2 (imod, pmod)
 
 ## Points connus
+- Diagnostic sur un appareil : ajouter `?debug` à l'adresse (`game.html?debug`) affiche les images par seconde, la durée du dessin, l'état des canevas (perdu ou non), l'état du script et les erreurs. Blocage de l'intro sur Pixel 10a (Chrome Android) : cause pas encore établie ❓ ; les canevas de travail sont en mémoire vive et le canevas affiché est recréé s'il est perdu.
 - Les noms de fichiers sont insensibles à la casse (`mchip0.bmp` / `MCHIP0`), et certains chemins sont absolus (`C:\RPG95\Wolf\x.mid`) : ne garder que le nom.
 - Le visualiseur dessine la page choisie par l'utilisateur ; le lecteur, la page choisie par les conditions.
 - La durée d'un « top » dépend de la précision de `GetTickCount` (31 ms sur Windows récent, 55 ms sur Windows 95) : le lecteur laisse choisir. À confirmer en chronométrant le jeu original.

@@ -1632,12 +1632,14 @@ function drawCard(a, x, y, ww, h, o = {}) {
   drawText(c.name + (st ? `  [${st.trim()}]` : ''), x + 60, top);
   rightText(o.right ? o.right(c) : `${TX('Lv.', 'Niv.')} ${c.level}`, x + ww - 13, top);
   ui.font = SMALL;
-  [[TX('HP', 'PV'), c.hp, c.maxHp], [TX('MP', 'PM'), c.mp, c.maxMp]].forEach(([l, v, m], j) => {
+  // jauges : PV en rouge, PM en bleu, dans les deux styles de fenêtres (demande de l'utilisateur)
+  [[TX('HP', 'PV'), c.hp, c.maxHp, '#e02828'], [TX('MP', 'PM'), c.mp, c.maxMp, '#2f6bff']].forEach(([l, v, m, col], j) => {
     const ry = top + 26 + j * 22, bx = x + 96, bw = 210;
     drawText(l, x + 60, ry);
-    if (tr) { ui.strokeStyle = '#fff'; ui.lineWidth = 1; ui.strokeRect(bx + 0.5, ry + 4.5, bw, 9); ui.fillStyle = '#fff'; }
+    if (tr) { ui.strokeStyle = '#fff'; ui.lineWidth = 1; ui.strokeRect(bx + 0.5, ry + 4.5, bw, 9); }
     else { ui.fillStyle = '#808080'; ui.fillRect(bx, ry + 4, bw + 1, 1); ui.fillRect(bx, ry + 4, 1, 10);
-      ui.fillStyle = '#fff'; ui.fillRect(bx + 1, ry + 5, bw, 9); ui.fillStyle = '#000080'; }
+      ui.fillStyle = '#fff'; ui.fillRect(bx + 1, ry + 5, bw, 9); }
+    ui.fillStyle = col;
     ui.fillRect(bx + 2, ry + 6, Math.round((bw - 3) * Math.max(0, Math.min(1, m ? v / m : 0))), 6);
     rightText(`${v}/${m}`, x + ww - 13, ry);
   });

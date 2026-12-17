@@ -1102,6 +1102,7 @@ async function cmdInn(c, run) {
 // Commande 28, magasin (0x4318F5). p1 : texte de 100 caractères, « X » en position n = objet n en vente (0x426B38) ;
 // p2 : répliques (0 accueil, 1 après une affaire, 2 sans affaire) ; p3 = 1 : achat seulement.
 async function cmdShop(c, run) {
+  if (modernUI() && !G.battle) return cmdShopM(c, run);
   const dialog = run.data.strings[c.p2] || '', stock = run.data.strings[c.p1] || '', buyOnly = c.p3 === 1;
   let deals = 0;
   for (;;) {
@@ -1135,6 +1136,95 @@ async function cmdShop(c, run) {
   if (deals > 0) G.refresh = true;                             // 0x46DBA4 : les pages sont revues
   await flash(textLine(dialog, deals > 0 ? 1 : 2), 1);
   closeMessage();
+}
+
+// Magasin de l'interface moderne (ajout du lecteur) : mêmes règles que cmdShop (un objet par achat, vente à moitié
+// prix, mêmes messages de STRINGS.DAT), avec les fenêtres du menu moderne : commandes et or à gauche, liste à droite,
+// détails de l'objet (effet, nombre possédé) et, pour l'équipement, ce que chaque membre porte à cet emplacement.
+// On reste dans la liste après un achat ou une vente ; les lignes impossibles (trop cher, plein, invendable) sont grisées.
+async function cmdShopM(c, run) {
+  closeMessage();
+  const dialog = run.data.strings[c.p2] || '', stock = run.data.strings[c.p1] || '', buyOnly = c.p3 === 1;
+  const shop = { text: textLine(dialog, 0), hint: '' };
+  const setHint = (en, fr) => { shop.hint = TX(en, fr); };
+  const cmds = menuWin({ x: 24, y: 24, w: 170, items: buyOnly ? [STR(100), STR(102)] : [STR(100), STR(101), STR(102)] });
+  const gold = menuWin({ x: 24, y: 101, w: 170, h: 62, items: [], cursor: false, draw: w => {
+    drawText(TX('Gold', 'Or'), w.x + 13, w.y + 10); rightText(`${G.gold} ${G.rpg.goldUnit}`, w.x + w.w - 13, w.y + 32); } });
+  const bar = menuWin({ x: 24, y: 410, w: 592, h: 56, items: [], cursor: false, draw: w => {
+    ctx.font = FONT; drawText(fitText(shop.text, w.w - 26), w.x + 13, w.y + 7);
+    ui.font = SMALL; rightText(shop.hint, w.x + w.w - 13, w.y + 32); ui.font = FONT; } });
+  G.wins.push(gold, bar);
+  const owned = id => G.inventory[id] || 0;
+  const pause = async (t, sec) => { shop.text = t; await waitTenths(msgTenths(sec)); };
+  let deals = 0;
+  try {
+    for (;;) {
+      shop.text = deals > 0 ? STR(105) : textLine(dialog, 0);
+      setHint('Enter: select · Esc: leave', 'Entrée : choisir · Échap : partir');
+      const k = await pick(cmds);
+      if (k < 0 || k === cmds.items.length - 1) break;
+      const buy = k === 0;
+      for (;;) {
+        const ids = [];
+        if (buy) { for (let i = 0; i < 100; i++) if (stock[i] === 'X' && G.items[i]) ids.push(i); }
+        else for (let i = 0; i < 100; i++) if (owned(i) > 0 && G.items[i]) ids.push(i);
+        if (!ids.length) { await notice(buy ? STR(106) : STR(90)); break; }
+        const price = id => buy ? s16(G.items[id].a) : Math.trunc(s16(G.items[id].a) / 2);
+        shop.text = buy ? STR(103) : STR(104);
+        setHint('Enter: ' + (buy ? 'buy' : 'sell') + ' · Esc: back', 'Entrée : ' + (buy ? 'acheter' : 'vendre') + ' · Échap : retour');
+        const list = menuWin({ x: 206, y: 24, w: 410, rows: 6, paged: true, ids,
+          items: ids.map(i => [G.items[i].name, `${price(i)} ${G.rpg.goldUnit}`]) });
+        ids.forEach((i, n) => {
+          const it = G.items[i], p = s16(it.a);
+          if (buy ? p > G.gold || owned(i) >= G.rpg.itemMax : it.b === 5 || p <= 1) list.disabled.add(n);
+        });
+        const kept = ids.indexOf(shop.keep); if (kept >= 0) { list.sel = kept; list.page = Math.floor(kept / list.rows); }
+        const det = menuWin({ x: 206, y: 196, w: 410, h: 206, items: [], cursor: false, draw: w => {
+          const id = ids[list.sel]; if (id !== undefined) shopDetail(w, id, owned(id));
+        } });
+        G.wins.push(det);
+        const sel = await pick(list);
+        closeWin(list); closeWin(det);
+        if (sel < 0) break;
+        const id = ids[sel], it = G.items[id], p = s16(it.a);
+        shop.keep = id;
+        if (buy) {                                   // mêmes contrôles que l'exe, au cas où (lignes déjà grisées)
+          if (owned(id) >= G.rpg.itemMax) { await pause(STR(107), 1); continue; }
+          if (p > G.gold) { await pause(STR(108), 1); continue; }
+          G.inventory[id] = owned(id) + 1; G.gold -= p; deals++;
+        } else {
+          if (it.b === 5 || p <= 1) { await pause(STR(110), 1); continue; }
+          G.inventory[id]--; G.gold = Math.min(G.gold + Math.trunc(p / 2), 100000000); deals++;
+        }
+      }
+    }
+  } finally { closeWin(cmds); closeWin(gold); closeWin(bar); }
+  if (deals > 0) G.refresh = true;                   // 0x46DBA4 : les pages sont revues
+  await flash(textLine(dialog, deals > 0 ? 1 : 2), 1);
+  closeMessage();
+}
+// Détails d'un objet du magasin : effet et nombre possédé ; équipement : ce que porte chaque membre à cet emplacement,
+// et ce que l'objet changerait pour lui (ou « ne peut pas le porter »)
+function shopDetail(w, id, n) {
+  const it = G.items[id], t = it.b, have = n > 0 ? `× ${n}` : TX('None', 'Aucun');
+  if (t > 4) { detailRows(w, it.name, [...itemRows(id).slice(0, 3), [TX('In inventory', 'Possédés'), have]]); return; }
+  ui.font = SMALL; drawText(it.name, w.x + 13, w.y + 9); ui.font = FONT;
+  drawText(`${slotStat(t)} +${it.c}`, w.x + 13, w.y + 31); rightText(`${TX('In inventory', 'Possédés')} : ${have}`, w.x + w.w - 13, w.y + 31);
+  ui.font = SMALL;
+  drawText(`${TX('Worn now', 'Porté actuellement')} (${STR(10 + t).trim()})`, w.x + 13, w.y + 57);
+  partyChars().slice(0, 7).forEach((ch, i) => {
+    const y = w.y + 77 + i * 18, cur = ch.equip[t], curName = cur >= 0 && G.items[cur] ? G.items[cur].name : '—';
+    drawText(fitText(ch.name, 125), w.x + 13, y);
+    drawText(fitText(curName, 150), w.x + 145, y);
+    let right;
+    if (!((it.d >> ch.id) & 1)) right = TX("can't wear", 'ne peut pas');
+    else if (cur === id) right = TX('worn', 'déjà porté');
+    else { const c2 = Object.assign({}, ch, { equip: ch.equip.slice() }); c2.equip[t] = id; recalc(c2);
+      const dl = equipStat(c2, t) - equipStat(ch, t); right = `${dl >= 0 ? '+' : ''}${dl}`; }
+    if ((it.d >> ch.id) & 1) rightText(right, w.x + w.w - 13, y);
+    else { ui.textAlign = 'right'; greyText(right, w.x + w.w - 13, y); ui.textAlign = 'left'; }
+  });
+  ui.font = FONT;
 }
 
 // ---------- Images (0x430EC0) ----------

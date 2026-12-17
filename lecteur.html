@@ -1690,8 +1690,10 @@ function drawCard(a, x, y, ww, h, o = {}) {
   }
   faceAt(a, x + 12, y + (h - 32) / 2);
   const st = c.hp <= 0 ? STR(26) : c.state ? STR(21 + Math.log2(c.state & -c.state)) : '';
-  drawText(c.name + (st ? `  [${st.trim()}]` : ''), x + 60, top);
-  rightText(o.right ? o.right(c) : `${TX('Lv.', 'Niv.')} ${c.level}`, x + ww - 13, top);
+  const rt = o.right ? o.right(c) : `${TX('Lv.', 'Niv.')} ${c.level}`;
+  ctx.font = FONT;                            // nom et état coupés avec « … » s'ils atteignent le niveau, à droite
+  drawText(fitText(c.name + (st ? `  [${st.trim()}]` : ''), ww - 60 - 13 - ctx.measureText(String(rt)).width - 10), x + 60, top);
+  rightText(rt, x + ww - 13, top);
   ui.font = SMALL;
   // jauges : PV en rouge, PM en bleu, dans les deux styles de fenêtres (demande de l'utilisateur)
   gauges(c, x + 60, top + 26, x + 96, 210, x + ww - 13);

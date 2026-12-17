@@ -2821,13 +2821,13 @@ const CURSOR_ART = {
   [...'AUTO'].forEach((c, i) => g[c].forEach((l, y) => [...l].forEach((p, x) => { if (p === 'W') rows[22 + y][14 + i * 4 + x] = 'W'; })));
   CURSOR_ART[6] = { hot: [0, 0], rows: rows.map(r => r.join('')) };
 }
-function makeCursors() {
-  const col = { K: '#000', W: '#fff' };
+function makeCursors() {                     // chaque pixel du dessin devient un carré de Z × Z
+  const col = { K: '#000', W: '#fff' }, Z = 2;
   for (const [n, { hot, rows }] of Object.entries(CURSOR_ART)) {
-    const c = document.createElement('canvas'); c.width = c.height = 32;
+    const c = document.createElement('canvas'); c.width = c.height = 32 * Z;
     const x = c.getContext('2d');
-    rows.forEach((r, j) => [...r].forEach((p, i) => { if (col[p]) { x.fillStyle = col[p]; x.fillRect(i, j, 1, 1); } }));
-    CURS.css[n] = `url("${c.toDataURL()}") ${hot[0]} ${hot[1]}, default`;
+    rows.forEach((r, j) => [...r].forEach((p, i) => { if (col[p]) { x.fillStyle = col[p]; x.fillRect(i * Z, j * Z, Z, Z); } }));
+    CURS.css[n] = `url("${c.toDataURL()}") ${hot[0] * Z} ${hot[1] * Z}, default`;
   }
 }
 makeCursors();

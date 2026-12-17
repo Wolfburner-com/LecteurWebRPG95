@@ -23,7 +23,7 @@ const SON = (() => {
       const n = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate), d = n.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       noise = n;
-      setVolume(state.volume);
+      setVolume(state.volume); musicBus.gain.value = state.music; seBus.gain.value = state.se;
     }
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     return ctx;
@@ -31,8 +31,11 @@ const SON = (() => {
   // Le navigateur n'autorise le son qu'après un geste de l'utilisateur
   for (const e of ['keydown', 'pointerdown']) addEventListener(e, () => { if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {}); }, true);
 
-  const state = { volume: 0.8, muted: false };
+  const state = { volume: 0.8, muted: false, music: 1, se: 1 };
   function setVolume(v) { state.volume = v; if (master) master.gain.value = state.muted ? 0 : v; }
+  // Volumes de la musique et des bruitages (ajout du lecteur, menu Système), par-dessus le volume général
+  function setMusicVolume(v) { state.music = v; if (musicBus) musicBus.gain.value = v; }
+  function setSeVolume(v) { state.se = v; if (seBus) seBus.gain.value = v; }
   function setMuted(m) { state.muted = m; setVolume(state.volume); }
 
   const baseName = s => String(s || '').split(/[\\/]/).pop();
@@ -724,7 +727,7 @@ const SON = (() => {
     bankError: null,                                                  // raison d'un échec de chargement (version publiée)
     get debug() { return { ctx, master }; },   // pour les tests (niveau du signal)
     setFolder(fn) { getFile = fn; cache.clear(); },
-    audio, play, stop, stopMusic, se, sys, save, restore, setVolume, setMuted,
+    audio, play, stop, stopMusic, se, sys, save, restore, setVolume, setMuted, setMusicVolume, setSeVolume,
     get music() { return { ...music }; },
     set music(m) { music = { name: m.name ?? null, a: m.a | 0, b: m.b | 0 }; },
     STOP_NAME, parseMidi,

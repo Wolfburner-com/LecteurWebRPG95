@@ -97,7 +97,12 @@ const $ = id => document.getElementById(id);
 // sans lissage sur le canevas affiché ; les fenêtres et leur texte sont dessinés à la taille réelle de l'écran, lissés.
 const cv = $('cv'), dctx = cv.getContext('2d');
 const buf = document.createElement('canvas'); buf.width = 640; buf.height = 480;
-const ctx = buf.getContext('2d', { willReadFrequently: true });
+const ctx = buf.getContext('2d');
+// La palette relit l'image dans un second canevas, gardé en mémoire vive, et réécrit le résultat dans buf. Avant,
+// buf était lui-même en mémoire vive (relu puis réécrit) : sur Chrome Android (Pixel 10a), l'écran gardait l'image
+// d'un éclair de l'intro jusqu'à la téléportation suivante ou une rotation de l'écran.
+const rbuf = document.createElement('canvas'); rbuf.width = 640; rbuf.height = 480;
+const rctx = rbuf.getContext('2d', { willReadFrequently: true });
 let ui = dctx;                         // contexte des fenêtres
 let G = null;                        // partie en cours
 let PUB = null;                      // mode publication : paramètres lus dans parametres.json (sinon null)
@@ -1213,7 +1218,8 @@ function applyPalette() {
     for (let i = 0; i < 256; i++) { const p = base[i], d = (p[0] - r) ** 2 + (p[1] - g) ** 2 + (p[2] - b) ** 2; if (d < bd) { bd = d; bi = i; } }
     return bi;
   };
-  const im = ctx.getImageData(0, 0, SCREEN_W, SCREEN_H), px = new Uint32Array(im.data.buffer);
+  rctx.clearRect(0, 0, SCREEN_W, SCREEN_H); rctx.drawImage(buf, 0, 0);
+  const im = rctx.getImageData(0, 0, SCREEN_W, SCREEN_H), px = new Uint32Array(im.data.buffer);
   let last = -1, out = 0;
   for (let i = 0; i < px.length; i++) {
     const v = px[i];                   // octets R, V, B, A (petit-boutiste)

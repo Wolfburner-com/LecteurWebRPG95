@@ -71,7 +71,8 @@ function drawBattle() {
 function tintDirect() {
   const mix = G.palMix, cur = mix ? mix.to : G.pal;
   if (!mix && palSame(cur, PAL_ID)) return;
-  const im = ctx.getImageData(0, 0, SCREEN_W, SCREEN_H), d = im.data, cache = new Map();
+  rctx.clearRect(0, 0, SCREEN_W, SCREEN_H); rctx.drawImage(buf, 0, 0);   // relu dans le canevas de lecture (voir lecteur.html)
+  const im = rctx.getImageData(0, 0, SCREEN_W, SCREEN_H), d = im.data, cache = new Map();
   for (let i = 0; i < d.length; i += 4) {
     const key = d[i] | (d[i + 1] << 8) | (d[i + 2] << 16);
     let o = cache.get(key);

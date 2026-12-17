@@ -85,9 +85,12 @@ function tintDirect() {
   fctx.putImageData(im, 0, 0); finDone = true;
 }
 // Fenêtre de l'équipe (20, 362, 600 × 100) : en-têtes Name / Hp / Mp / Status soulignés, « * » devant le personnage
+// Combattants : les 4 premiers de l'équipe dans l'ordre (vérifié par l'utilisateur sur l'exe avec plus de 4
+// personnages). Les suivants ne combattent pas ; ils gagnent la moitié de l'EXP à la victoire (0x42D498).
+function fighters() { return partyChars().slice(0, 4); }
 // qui choisit, PV et PM, état en gris. Positions relevées sur la vidéo du jeu original.
 function drawBattleStatus(w) {
-  const b = G.battle, chars = partyChars(), x = w.x, y = w.y;
+  const b = G.battle, chars = fighters(), x = w.x, y = w.y;
   drawText(TX('Name', 'Nom'), x + 85, y + 9); drawText(TX('Hp', 'PV'), x + 247, y + 9); drawText(TX('Mp', 'PM'), x + 346, y + 9); drawText(TX('Status', 'État'), x + 485, y + 9);
   ui.fillStyle = $('transp').checked ? '#fff' : '#000'; ui.fillRect(x + 11, y + 26, 586, 1);
   chars.forEach((c, i) => {
@@ -265,7 +268,7 @@ async function damage(C, dmg) {
   if (!C.isMon) { C.state = 0; await bmsg(cat(C.name, STR(45)), 0.5); return; }
   await bmsg(cat(C.name, STR(88)), 0.2);
   b.exp += C.exp; b.gold += C.gold;
-  const luck = Math.max(0, ...partyChars().map(c => c.luck));
+  const luck = Math.max(0, ...fighters().map(c => c.luck));
   if (b.drop < 0 && rnd(100) < (C.drop >> 8) + Math.trunc(luck / 10)) b.drop = C.drop & 0xff;
   await monsterVanish(C);
 }
@@ -282,8 +285,8 @@ async function hit(A, C, mode) {
 }
 
 // ---------- Magies et objets en combat ----------
-function sideOf(t) { return t >= 100 ? G.battle.mons : partyChars(); }
-function targetOf(t) { return t >= 100 ? G.battle.mons[t - 100] : partyChars()[t]; }
+function sideOf(t) { return t >= 100 ? G.battle.mons : fighters(); }
+function targetOf(t) { return t >= 100 ? G.battle.mons[t - 100] : fighters()[t]; }
 // Une magie (0x428A9C) : t < 100 = n° dans l'équipe, t ≥ 100 = n° du monstre + 100
 async function battleMagic(A, id, t, fromItem, zone) {
   const b = G.battle, m = G.magic[id], type = m.a, power = m.d;
@@ -295,7 +298,7 @@ async function battleMagic(A, id, t, fromItem, zone) {
   }
   // Animation (0x428C6C) : sur les monstres, les images anm*.bmp (tous pour les types 1 et 12) ; sur l'équipe,
   // le bruitage et l'effet d'écran de l'animation
-  const n = magicAnim(id), actor = A.isMon ? 100 + b.mons.indexOf(A) : partyChars().indexOf(A);
+  const n = magicAnim(id), actor = A.isMon ? 100 + b.mons.indexOf(A) : fighters().indexOf(A);
   if (t >= 100) await playAnim(n, type === 12 || type === 1 ? -1 : t - 100, actor);
   else {
     const r = animRecord(n);
@@ -393,7 +396,7 @@ async function pickTarget(list, x) {
 function monsterTargets(x) {                                 // monstres debout, de gauche à droite
   return G.battle.mons.map((m, i) => [m.name, 100 + i, m]).filter(e => e[2].hp > 0 && !e[2].gone).sort((p, q) => p[2].x - q[2].x);
 }
-const allyTargets = () => partyChars().map((c, i) => [c.name, i]);
+const allyTargets = () => fighters().map((c, i) => [c.name, i]);
 // Cible d'une magie (0x433A62) : type < 11 les ennemis (type 1 : tous), sinon l'équipe (12 et 21 : tous ; 20 : zone)
 async function magicTarget(type) {
   if (type < 11) return type === 1 ? { target: 100 } : { target: await pickTarget(monsterTargets(), 180) };
@@ -402,7 +405,7 @@ async function magicTarget(type) {
   return { target: await pickTarget(allyTargets(), 180) };
 }
 async function chooseCommands(b) {
-  const chars = partyChars();
+  const chars = fighters();
   b.acts = chars.map(() => ({ action: -1 }));
   let i = chars.findIndex(canChoose);
   if (i < 0) return;
@@ -451,7 +454,7 @@ async function chooseCommands(b) {
 }
 // Auto Battle (0x423FAC) : chaque personnage attaque l'ennemi le plus faible (50 %), le plus fort (20 %) ou au hasard
 function autoCommands(b) {
-  const chars = partyChars();
+  const chars = fighters();
   b.acts = chars.map(c => {
     const alive = b.mons.map((m, i) => [m, i]).filter(([m]) => m.hp > 0);
     if (!canChoose(c) || !alive.length) return { action: -1 };
@@ -466,7 +469,7 @@ function autoCommands(b) {
 // Soins automatiques en Auto Battle (0x42B616) : si des alliés sont à ¼ (sinon ½) de leurs PV, une magie de soin
 // connue et payable dont la puissance est la plus proche des PV qui manquent
 function autoHeal(A, rec) {
-  const chars = partyChars(), alive = chars.map((c, i) => [c, i]).filter(([c]) => c.hp > 0);
+  const chars = fighters(), alive = chars.map((c, i) => [c, i]).filter(([c]) => c.hp > 0);
   const q = alive.filter(([c]) => c.hp <= c.maxHp / 4), h = alive.filter(([c]) => c.hp <= c.maxHp / 2), grp = q.length ? q : h;
   if (!grp.length) return rec;
   const cand = t => knownMagic(A).filter(id => G.magic[id].a === t && G.magic[id].c <= A.mp);
@@ -482,7 +485,7 @@ function autoHeal(A, rec) {
 // ---------- Actions ----------
 // Un personnage (0x42B8BF)
 async function partyAct(b, i) {
-  const chars = partyChars(), A = chars[i];
+  const chars = fighters(), A = chars[i];
   let rec = b.acts[i];
   if (!rec || rec.action < 0 || A.hp <= 0) return;
   if (A.state & 2) { await bmsg(cat(A.name, STR(49)), 0.5); return; }
@@ -525,7 +528,7 @@ async function partyAct(b, i) {
 }
 // Un monstre (0x42C114)
 async function monsterAct(b, k) {
-  const M = b.mons[k], chars = partyChars();
+  const M = b.mons[k], chars = fighters();
   if (M.hp <= 0) return;
   if (M.state & 2) { await bmsg(cat(M.name, STR(49)), 1.0); return; }
   if (M.state & 0x10) { await bmsg(cat(M.name, STR(50)), 1.0); return; }
@@ -567,24 +570,24 @@ async function monsterAct(b, k) {
 // Fin d'un tour (0x42C96A) : poison de l'équipe (éclair rouge, 5 PV), réveil (1 chance sur 3 pour l'équipe, 1 sur 2
 // pour les monstres), poison des monstres
 async function endOfTurn(b) {
-  for (const c of partyChars()) if (c.hp > 0 && (c.state & 1)) {
+  for (const c of fighters()) if (c.hp > 0 && (c.state & 1)) {
     await bmsg(cat(c.name, STR(132)), 0.5);
     await screenEffect(0, [255, 0, 0, 0]);
     await damage(c, 5);
   }
-  for (const c of [...partyChars(), ...b.mons]) if (c.hp > 0 && (c.state & 0x10)) {
+  for (const c of [...fighters(), ...b.mons]) if (c.hp > 0 && (c.state & 0x10)) {
     if (c.sleep > 0) { c.sleep--; continue; }
     if (rnd(c.isMon ? 2 : 3) === 0) { c.state &= ~0x10; await bmsg(cat(c.name, STR(44)), 1.0); }
   }
   for (const m of b.mons) if (m.hp > 0 && (m.state & 1)) { await bmsg(cat(m.name, STR(132)), 1.0); await damage(m, 5); }
 }
-const partyDown = () => partyChars().every(c => c.hp <= 0 || (c.state & 2));   // 0x423F48 : plus personne debout
+const partyDown = () => fighters().every(c => c.hp <= 0 || (c.state & 2));   // 0x423F48 : plus personne debout
 const monstersDown = b => b.mons.every(m => m.hp <= 0);                        // 0x423EE2
 
 // Un tour (0x42CBBB) : ordre selon la vitesse + hasard(10), l'équipe d'abord à égalité
 async function battleTurn(b) {
   const order = [];
-  partyChars().forEach((c, i) => order.push({ side: 0, i, key: c.speed + rnd(10) }));
+  fighters().forEach((c, i) => order.push({ side: 0, i, key: c.speed + rnd(10) }));
   b.mons.forEach((m, i) => order.push({ side: 1, i, key: m.speed + rnd(10) }));
   order.sort((p, q) => q.key - p.key);
   for (const o of order) {
@@ -603,7 +606,7 @@ async function battleTurn(b) {
 // ---------- Victoire et montée de niveau ----------
 async function victory(b) {
   SON.sys(G.sysMusic, 9, 0);                                  // musique de victoire (0x42CD1B)
-  const chars = partyChars(), alive = chars.filter(c => c.hp > 0);
+  const chars = fighters(), alive = chars.filter(c => c.hp > 0);
   let text = b.gold > 0 ? `+${b.gold} ${G.rpg.goldUnit} !\n` : '';
   if (b.exp > 0) text += alive.length === 1 ? TX(`${alive[0].name} got ${b.exp} pts. of EXP!`, `${alive[0].name} gagne ${b.exp} pts d'EXP !`)
     : alive.length < chars.length ? TX(`You got ${b.exp} pts. of SUPPA-EXP!!!`, `Vous gagnez ${b.exp} pts de SUPER-EXP !!!`)
@@ -681,7 +684,7 @@ async function startBattle(group, noEscape) {
     G.wins.push(status);
     while (!b.result && !b.fled) {
       if (b.auto) autoCommands(b);
-      else if (partyChars().some(canChoose)) await chooseCommands(b);
+      else if (fighters().some(canChoose)) await chooseCommands(b);
       else b.acts = [];
       await battleTurn(b);
     }

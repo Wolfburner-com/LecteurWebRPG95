@@ -2364,8 +2364,9 @@ async function titleScreen() {
   const aide = matchMedia('(any-pointer: fine)').matches;
   for (let sel = 0; ;) {
     // libellés de l'exe : « New Game / Load Game » (game.exe anglais), « Nouveau / Charger » (exe de Wolf)
-    const L = [TX('New Game', 'Nouveau'), TX('Load Game', 'Charger')];
-    G.choice = { items: aide ? [...L, TX('Controls', 'Commandes')] : L, sel, pos: { y, w: 156 }, center: true, rowH: 21, pad: 1 };   // taille relevée sur une capture
+    // libellés recalculés quand l'option « Textes en français » change pendant que l'accueil est affiché
+    const labels = () => { const L = [TX('New Game', 'Nouveau'), TX('Load Game', 'Charger')]; return aide ? [...L, TX('Controls', 'Commandes')] : L; };
+    G.choice = { items: labels(), relabel: labels, sel, pos: { y, w: 156 }, center: true, rowH: 21, pad: 1 };   // taille relevée sur une capture
     await waitFor({ choice: true });
     sel = G.choice.sel;
     G.choice = null;
@@ -2939,7 +2940,11 @@ if (!window.PUBLICATION) initBank();
 $('fr').checked = localStorage.getItem('rpg95-fr') !== '0';
 $('curs').checked = localStorage.getItem('rpg95-curs') !== '0';
 $('curs').addEventListener('change', () => { localStorage.setItem('rpg95-curs', $('curs').checked ? '1' : '0'); updateCursor(); cv.focus(); });
-$('fr').addEventListener('change', () => { localStorage.setItem('rpg95-fr', $('fr').checked ? '1' : '0'); cv.focus(); });
+$('fr').addEventListener('change', () => {
+  localStorage.setItem('rpg95-fr', $('fr').checked ? '1' : '0');
+  if (G && G.choice && G.choice.relabel) G.choice.items = G.choice.relabel();   // écran d'accueil déjà affiché
+  cv.focus();
+});
 $('dir').addEventListener('change', e => { if (e.target.files.length) openFolder(e.target.files); });
 $('view').addEventListener('dragover', e => e.preventDefault());
 $('view').addEventListener('drop', async e => { e.preventDefault(); const f = await RPG95.filesFromDrop(e); if (f.length) openFolder(f); });

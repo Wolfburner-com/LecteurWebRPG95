@@ -2413,8 +2413,8 @@ async function menuSystem() {
   }
   // Version : l'exe montre le titre du projet et la version du format (« RPG Maker 95 1.23 » dans Wolf) ; le
   // lecteur montre à la place sa version et les crédits (choix de l'utilisateur)
-  else if (k === 6) await flash(TX('Web version V1.0 by Wolfburner\nOriginal translation by Don Miguel. Thanks Don Miguel!',
-    'Version web V1.0 par Wolfburner\nTraduction originale par Don Miguel. Merci Don Miguel !'), 2);
+  else if (k === 6) await flash(TX('Web version V1.1 by Wolfburner\nOriginal translation: Don Miguel and Stifu.\nThanks to them!',
+    'Version web V1.1 par Wolfburner\nTraduction originale : Don Miguel et Stifu.\nMerci à eux !'), 2);
   else if (k === 7) { setTimeout(() => openFolder(G.fileList, false), 0); return true; }   // Exit : le lecteur revient à l'écran d'accueil
   return false;
 }

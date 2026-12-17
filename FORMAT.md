@@ -569,4 +569,4 @@ L'exe contient 8 curseurs (RT_CURSOR 1 à 8, 32 × 32, noir et blanc) ; trois se
 - n° 7, flèche : fenêtre principale (0x41A5DF, 0x41E493) et fenêtres sans lignes à choisir (message) ;
 - n° 8, main : fenêtres de liste (constructeur 0x41098F : nombre de lignes +0x316 ≠ -1), menus et choix ;
 - n° 6, « AUTO BATTLE » : commande Auto Battle (0x424532, drapeau +0xB7A2), jusqu'à Échap (0x42EFC8) ou la fin du combat (0x42CCE3).
-Les n° 1 à 5 ne sont jamais chargés. Le lecteur les lit dans l'exe du joueur ; la publication les extrait en `curseurs/n.cur`.
+Les n° 1 à 5 ne sont jamais chargés. Le lecteur ne les reprend pas : il dessine ses propres curseurs (flèche, main, « AUTO »), posés aux mêmes moments.

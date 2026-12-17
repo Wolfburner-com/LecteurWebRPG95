@@ -6,8 +6,7 @@ Contenu du dossier produit (à copier tel quel sur un hébergement web ; il ne m
   game.html            copie de lecteur.html avec window.PUBLICATION : seulement l'écran du jeu
   rpg95.js, combat.js, son.js
   parametres.json      réglages hors jeu (gardé s'il existe déjà : on peut le modifier à la main)
-  logo.jpg             logo affiché avant les écrans de démarrage (ressources/logo.jpg, ou --logo)
-  curseurs/            curseurs de souris de l'exe (n°.cur)
+  logo.jpg             logo affiché au lancement (ressources/logo.jpg, ou --logo)
   sons/                banque d'instruments (sons/banque.sf2) et sa licence
   jeu/                 fichiers du jeu, sauf l'exe et les sauvegardes, et jeu/liste.json
 """
@@ -16,32 +15,11 @@ import json
 import os
 import shutil
 import stat
-import struct
 import sys
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXCLUS = ('.exe', '.sav', '.tmp', '.lzh', '.dll', '.ini', '.log', '.bak')
 MARQUE = '.publication-rpg95'           # fichier témoin : on ne vide que des dossiers créés par ce script
-
-
-def curseurs_exe(chemin):
-    """Curseurs (RT_CURSOR) d'un exe Windows, en fichiers .cur : {n°: octets}. La ressource commence par le point
-    chaud (deux u16) suivi de l'image ; le fichier .cur met le point chaud dans son entrée de répertoire."""
-    import pefile
-    pe = pefile.PE(chemin, fast_load=False)
-    out = {}
-    res = getattr(pe, 'DIRECTORY_ENTRY_RESOURCE', None)
-    for t in (res.entries if res else []):
-        if t.id != 1:                    # RT_CURSOR
-            continue
-        for e in t.directory.entries:
-            d = e.directory.entries[0].data.struct
-            r = pe.get_data(d.OffsetToData, d.Size)
-            hx, hy = struct.unpack_from('<HH', r, 0)
-            dib = r[4:]
-            w, h2 = struct.unpack_from('<ii', dib, 4)
-            out[e.id] = struct.pack('<HHH', 0, 2, 1) + struct.pack('<BBBBHHII', w & 255, (h2 // 2) & 255, 0, 0, hx, hy, len(dib), 22) + dib
-    return out
 
 
 def efface_lecture_seule(fonction, chemin, _erreur):
@@ -108,23 +86,6 @@ def main():
     if a.logo and os.path.exists(a.logo):
         logo = 'logo' + os.path.splitext(a.logo)[1].lower()
         copie(a.logo, os.path.join(sortie, logo))
-    # Curseurs de souris tirés de l'exe (qui, lui, n'est pas publié). Les écrans de démarrage de l'exe (logos
-    # d'ASCII et de RPG Maker) ne sont repris nulle part : au lancement, seul le logo est montré.
-    curseurs = {}
-    for f in fichiers:
-        if f.lower().endswith('.exe'):
-            try:
-                cs = curseurs_exe(os.path.join(jeu, f))
-            except Exception as e:
-                print('Exe illisible :', f, e)
-                continue
-            if cs:
-                os.makedirs(os.path.join(sortie, 'curseurs'), exist_ok=True)
-                for n, octets in cs.items():
-                    open(os.path.join(sortie, 'curseurs', f'{n}.cur'), 'wb').write(octets)
-                    curseurs[str(n)] = f'curseurs/{n}.cur'
-                break
-
     # Fichiers du jeu
     os.makedirs(os.path.join(sortie, 'jeu'))
     liste, total = [], 0
@@ -147,11 +108,10 @@ def main():
         'jeu': 'jeu/',
         'logo': {'image': logo, 'duree': 1} if logo else None,
         'curseursJeu': True,
-        'curseurs': curseurs,
     }
     params = dict(defaut, **(params or {}))
     params.pop('demarrage', None)
-    params['curseurs'] = curseurs
+    params.pop('curseurs', None)
     if not logo:
         params['logo'] = None
     elif params.get('logo'):

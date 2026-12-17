@@ -160,53 +160,6 @@ const RPG95 = (() => {
     };
   }
 
-  // Ressources d'un exe Windows d'un type donné (1 = RT_CURSOR) : Map n° → octets (Uint8Array).
-  function exeResources(buf, type) {
-    const v = new DataView(buf), out = new Map();
-    try {
-      if (v.getUint16(0, true) !== 0x5A4D) return out;
-      const pe = v.getUint32(0x3C, true);
-      if (v.getUint32(pe, true) !== 0x4550) return out;
-      const nSec = v.getUint16(pe + 6, true), optSize = v.getUint16(pe + 20, true), opt = pe + 24;
-      const dirs = opt + (v.getUint16(opt, true) === 0x20B ? 112 : 96);
-      const resRva = v.getUint32(dirs + 2 * 8, true);
-      if (!resRva) return out;
-      const secs = [];
-      for (let i = 0, p = opt + optSize; i < nSec; i++, p += 40)
-        secs.push({ va: v.getUint32(p + 12, true), size: Math.max(v.getUint32(p + 8, true), v.getUint32(p + 16, true)), raw: v.getUint32(p + 20, true) });
-      const off = rva => { const s = secs.find(s => rva >= s.va && rva < s.va + s.size); return s ? rva - s.va + s.raw : -1; };
-      const base = off(resRva);
-      const entries = d => { const n = v.getUint16(base + d + 12, true) + v.getUint16(base + d + 14, true), r = [];
-        for (let i = 0; i < n; i++) { const e = base + d + 16 + 8 * i; r.push({ id: v.getUint32(e, true), to: v.getUint32(e + 4, true) }); } return r; };
-      const types = entries(0).find(e => e.id === type);
-      if (!types || !(types.to & 0x80000000)) return out;
-      for (const e of entries(types.to & 0x7FFFFFFF)) {
-        if (e.id & 0x80000000 || !(e.to & 0x80000000)) continue;         // ressources nommées : sans objet
-        const lang = entries(e.to & 0x7FFFFFFF)[0]; if (!lang) continue;
-        const de = base + (lang.to & 0x7FFFFFFF), o = off(v.getUint32(de, true)), size = v.getUint32(de + 4, true);
-        if (o >= 0) out.set(e.id, new Uint8Array(buf, o, size));
-      }
-    } catch (e) { /* exe illisible : rien */ }
-    return out;
-  }
-
-  // Curseurs de souris d'un exe (RT_CURSOR : point chaud x, y en u16, puis l'image DIB) : Map n° → Blob .cur, le
-  // format de fichier que les navigateurs acceptent en curseur CSS (en-tête de 6 octets, une entrée de 16 octets).
-  function exeCursors(buf) {
-    const out = new Map();
-    for (const [id, d] of exeResources(buf, 1)) {
-      const v = new DataView(d.buffer, d.byteOffset, d.byteLength), dib = d.subarray(4);
-      const w = v.getInt32(8, true), h = v.getInt32(12, true) / 2;
-      const head = new DataView(new ArrayBuffer(22));
-      head.setUint16(2, 2, true); head.setUint16(4, 1, true);              // type 2 = curseur, une image
-      head.setUint8(6, w & 255); head.setUint8(7, h & 255);
-      head.setUint16(10, v.getUint16(0, true), true); head.setUint16(12, v.getUint16(2, true), true);   // point chaud
-      head.setUint32(14, dib.length, true); head.setUint32(18, 22, true);
-      out.set(id, new Blob([head.buffer, dib], { type: 'image/x-icon' }));
-    }
-    return out;
-  }
-
   // Lecture d'un dossier glissé-déposé
   async function filesFromDrop(e) {
     const out = [];
@@ -270,5 +223,5 @@ const RPG95 = (() => {
     return dec.decode(new Uint8Array(buf)).split('\n').slice(0, 150).map(l => l.replace(/\r$/, ''));
   }
 
-  return { dec, readerOf, cstr, parseRPG, parseEvent, loadImage, keyTransparent, gameFolder, exeCursors, filesFromDrop, parseTable, parseStrings, parseMonsters, parseParties, parseMonsterPics };
+  return { dec, readerOf, cstr, parseRPG, parseEvent, loadImage, keyTransparent, gameFolder, filesFromDrop, parseTable, parseStrings, parseMonsters, parseParties, parseMonsterPics };
 })();

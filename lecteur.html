@@ -88,7 +88,7 @@
       <option value="stored" hidden></option>
       <option value="file">Choisir gm.dls ou un .sf2…</option>
     </select><input type="file" id="bankFile" accept=".dls,.sf2" hidden></label>
-    <label class="chk" title="Curseurs de souris de l'exe du jeu : flèche, main au-dessus des menus, « Auto Battle » en combat automatique. Décoché : curseurs du système."><input type="checkbox" id="curs" checked> Curseurs du jeu</label>
+    <label class="chk" title="Curseurs de souris du lecteur : flèche, main au-dessus des menus, « AUTO » en combat automatique. Décoché : curseurs du système."><input type="checkbox" id="curs" checked> Curseurs du lecteur</label>
     <label class="chk" title="Un clic sur la carte y place le héros"><input type="checkbox" id="clickTp"> Clic = téléporter</label>
   </header>
   <main id="view">
@@ -220,7 +220,6 @@ async function openFolder(list, splash = true) {
   $('log').innerHTML = '';
   G.fileList = list;
   cv.focus();
-  loadCursors();
   if (splash && PUB && PUB.logo) await logoScreen();   // publication : le logo de l'auteur (pas les écrans de l'exe)
   await titleScreen();
 }
@@ -605,7 +604,7 @@ function frame(now) {
   if (!G) { if (PRE) drawPre(now); return; }
   if (!G.map) {                        // écran d'accueil : pas encore de carte
     if (G.wait && G.wait.until !== undefined && now >= G.wait.until) endWait();
-    G.last = now; render(); return;
+    G.last = now; render(); updateCursor(); return;
   }
   const T = +$('tick').value;
   G.acc += Math.min(now - G.last, 250); G.last = now;
@@ -2346,23 +2345,38 @@ function screenPoint(e) {              // position de la souris en pixels du jeu
 // (constructeur 0x41098F, fenêtre principale 0x41A5DF) ; Auto Battle passe l'écran au curseur n° 6 (0x424532)
 // jusqu'à Échap (0x42EFC8) ou la fin du combat (0x42CCE3). Option « Curseurs du jeu » : sinon ceux du système.
 const CURS = { css: {}, mouse: null, cur: null };
-async function loadCursors() {
-  CURS.css = {};
-  let m = new Map();
-  for (const f of G.folder.files.values()) {
-    if (!/\.exe$/i.test(f.name) || f.size > 8e6) continue;
-    m = RPG95.exeCursors(await f.arrayBuffer());
-    if (m.size) break;
-  }
-  if (!m.size && PUB && PUB.curseurs)    // publication : l'exe n'est pas publié, ses curseurs en ont été extraits
-    for (const [n, u] of Object.entries(PUB.curseurs)) try { m.set(+n, await (await fetch(u)).blob()); } catch (e) {}
-  for (const [n, b] of m) {
-    const d = new DataView(await b.slice(10, 14).arrayBuffer());   // point chaud, dans l'entrée du fichier .cur
-    const url = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
-    CURS.css[n] = `url("${url}") ${d.getUint16(0, true)} ${d.getUint16(2, true)}, default`;
-  }
-  CURS.cur = null; updateCursor();
+// Curseurs du lecteur, dessinés ici en pixel art (ils ne viennent pas de l'exe) : 7 flèche, 8 main au-dessus des
+// listes, 6 « AUTO » pendant le combat automatique. Les numéros sont ceux des curseurs de l'exe qu'ils remplacent
+// (même usage : voir FORMAT.md, « Curseurs de souris »). K contour, W blanc, Y or, D or sombre, R rouge.
+const CURSOR_ART = {
+  7: { hot: [0, 0], rows: [
+    'K..........', 'KK.........', 'KYK........', 'KWYK.......', 'KWYYK......', 'KWYYYK.....', 'KWYYYYK....', 'KWYYYYYK...',
+    'KWYYYYYYK..', 'KWYYYYYYYK.', 'KWYYYYKKKKK', 'KWYKYYK....', 'KYK.KYYK...', 'KK..KYYK...', 'K....KYYK..', '.....KYYK..',
+    '......KK...'] },
+  8: { hot: [5, 0], rows: [
+    '.....KK.........', '....KWWK........', '....KWWK........', '....KWWK........', '....KWWK........', '....KWWKKK......',
+    '....KWWKWWKK....', '....KWWKWWKWKK..', '.KK.KWWKWWKWKWK.', 'KWWKKWWWWWWWWWK.', 'KWWWKWWWWWWWWWK.', '.KWWWWWWWWWWWWK.',
+    '..KWWWWWWWWWWWK.', '..KWWWWWWWWWWK..', '...KWWWWWWWWWK..', '....KWWWWWWWK...', '....KYYYYYYYK...', '....KDDDDDDDK...',
+    '....KKKKKKKKK...'] },
+};
+{ // « AUTO » : la flèche, et une étiquette rouge en bas à droite (lettres de 3 × 5)
+  const g = { A: ['.W.', 'W.W', 'WWW', 'W.W', 'W.W'], U: ['W.W', 'W.W', 'W.W', 'W.W', 'WWW'], T: ['WWW', '.W.', '.W.', '.W.', '.W.'], O: ['WWW', 'W.W', 'W.W', 'W.W', 'WWW'] };
+  const rows = Array.from({ length: 30 }, (_, y) => (CURSOR_ART[7].rows[y] || '').padEnd(32, '.').split(''));
+  for (let y = 0; y < 9; y++) for (let x = 0; x < 19; x++)
+    rows[20 + y][12 + x] = y === 0 || y === 8 || x === 0 || x === 18 ? 'K' : 'R';
+  [...'AUTO'].forEach((c, i) => g[c].forEach((l, y) => [...l].forEach((p, x) => { if (p === 'W') rows[22 + y][14 + i * 4 + x] = 'W'; })));
+  CURSOR_ART[6] = { hot: [0, 0], rows: rows.map(r => r.join('')) };
 }
+function makeCursors() {
+  const col = { K: '#000', W: '#fff', Y: '#f0c840', D: '#a07018', R: '#c01818' };
+  for (const [n, { hot, rows }] of Object.entries(CURSOR_ART)) {
+    const c = document.createElement('canvas'); c.width = c.height = 32;
+    const x = c.getContext('2d');
+    rows.forEach((r, j) => [...r].forEach((p, i) => { if (col[p]) { x.fillStyle = col[p]; x.fillRect(i, j, 1, 1); } }));
+    CURS.css[n] = `url("${c.toDataURL()}") ${hot[0]} ${hot[1]}, default`;
+  }
+}
+makeCursors();
 function overList(px, py) {              // la souris est-elle sur une fenêtre de liste (menu, choix) ?
   const inR = (x, y, w, h) => px >= x && px < x + w && py >= y && py < y + h;
   for (const w of G.wins) if (w.items && w.items.length && w.cursor !== false && inR(w.x, w.y, w.w, winHeight(w))) return true;
@@ -2550,7 +2564,7 @@ async function startPublication() {
   const msg = t => { $('drop').innerHTML = '<div>' + escapeHtml(t) + '</div>'; };
   msg('Chargement…');
   PUB = Object.assign({ textesFrancais: true, couleurs256: true, topHorloge: 31.25, volume: 80, banque: 'sons/banque.sf2',
-    jeu: 'jeu/', logo: null, curseursJeu: true, curseurs: {} }, await (await fetch(window.PUBLICATION)).json());
+    jeu: 'jeu/', logo: null, curseursJeu: true }, await (await fetch(window.PUBLICATION)).json());
   if (PUB.titre) document.title = PUB.titre;
   $('fr').checked = !!PUB.textesFrancais; $('pal256').checked = !!PUB.couleurs256; $('clickTp').checked = false;
   $('curs').checked = PUB.curseursJeu !== false;

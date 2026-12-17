@@ -66,12 +66,12 @@ Les musiques MIDI ont besoin d'une banque d'instruments. Au choix :
 `publier.bat` (double-clic), ou `tools/publier.py <dossier du jeu> [dossier de sortie]`, génère un
 dossier `publication/` à envoyer tel quel chez n'importe quel hébergeur de fichiers statiques :
 
-- `game.html` : le lecteur en mode publication, qui n'affiche que l'écran du jeu ;
+- `index.html` : le lecteur en mode publication, qui n'affiche que l'écran du jeu ;
 - les fichiers du jeu, sans l'exe ni les sauvegardes ;
 - `parametres.json` : les réglages hors jeu (couleurs, textes en français, curseurs…) ;
 - `sons/banque.sf2`, si elle est présente.
 
-Le jeu publié ne fonctionne qu'à travers un serveur web, pas en ouvrant `game.html` par un double-clic.
+Le jeu publié ne fonctionne qu'à travers un serveur web, pas en ouvrant `index.html` par un double-clic.
 
 **Attention aux droits :** les fichiers d'un jeu RPG Maker 95 contiennent souvent des sons, musiques et
 images fournis par ASCII avec l'éditeur. Les publier relève de la responsabilité de chacun.

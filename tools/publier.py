@@ -1,9 +1,9 @@
-"""Génère le dossier à publier en ligne : game.html (lecteur.html en mode publication) et tout ce qu'il charge.
+"""Génère le dossier à publier en ligne : index.html (lecteur.html en mode publication) et tout ce qu'il charge.
 
     py -3.13 tools/publier.py C:\\RPG95\\Wolf publication
 
-Contenu du dossier produit (à copier tel quel sur un hébergement web ; il ne marche pas en double-cliquant game.html) :
-  game.html            copie de lecteur.html avec window.PUBLICATION : seulement l'écran du jeu
+Contenu du dossier produit (à copier tel quel sur un hébergement web ; il ne marche pas en double-cliquant index.html) :
+  index.html            copie de lecteur.html avec window.PUBLICATION : seulement l'écran du jeu
   rpg95.js, combat.js, son.js
   parametres.json      réglages hors jeu (gardé s'il existe déjà : on peut le modifier à la main)
   logo.jpg             logo affiché au lancement (ressources/logo.jpg, ou --logo)
@@ -62,7 +62,7 @@ def main():
     os.makedirs(sortie, exist_ok=True)
     open(os.path.join(sortie, MARQUE), 'w').close()
 
-    # game.html : le lecteur, avec le marqueur qui le fait démarrer en mode publication
+    # index.html : le lecteur, avec le marqueur qui le fait démarrer en mode publication
     html = open(os.path.join(RACINE, 'lecteur.html'), encoding='utf-8').read()
     ancre = '<script src="rpg95.js"></script>'
     assert html.count(ancre) == 1
@@ -78,7 +78,7 @@ def main():
         assert html.count(f'<script src="{f}"></script>') == 1
         html = html.replace(f'<script src="{f}"></script>', f'<script src="{f}?v={v}"></script>')
         copie(os.path.join(RACINE, f), sortie)
-    open(os.path.join(sortie, 'game.html'), 'w', encoding='utf-8', newline='\n').write(html)
+    open(os.path.join(sortie, 'index.html'), 'w', encoding='utf-8', newline='\n').write(html)
     # Serveurs Apache : la page, les scripts et les réglages sont revalidés à chaque visite (sans effet ailleurs)
     open(os.path.join(sortie, '.htaccess'), 'w', encoding='utf-8', newline='\n').write(
         '<IfModule mod_headers.c>\n  <FilesMatch "\\.(html|js|json)$">\n    Header set Cache-Control "no-cache"\n  </FilesMatch>\n</IfModule>\n')

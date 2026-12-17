@@ -1,5 +1,5 @@
 @echo off
-rem Génère le dossier "publication" à mettre en ligne (game.html et tout ce qu'il charge).
+rem Génère le dossier "publication" à mettre en ligne (index.html et tout ce qu'il charge).
 rem Usage : double-clic (jeu C:\RPG95\Wolf), ou publier.bat "C:\chemin\du\jeu" [dossier de sortie]
 chcp 65001 >nul
 cd /d "%~dp0"

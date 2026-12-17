@@ -28,7 +28,7 @@
   #log .e b { color:var(--acc); }
   #log pre { white-space:pre-wrap; color:var(--dim); margin:3px 0 0; font:inherit; }
   .aide { color:var(--dim); font-size:12px; }
-  /* Mode publication (game.html, généré par tools/publier.py) : seulement l'écran du jeu */
+  /* Mode publication (index.html, généré par tools/publier.py) : seulement l'écran du jeu */
   body.pub header, body.pub #side { display:none; }
   body.pub #app { grid-template-columns:1fr; grid-template-rows:1fr; }
   body.pub #view, body.pub #drop { background:#000; }
@@ -2972,8 +2972,8 @@ document.addEventListener('fullscreenchange', () => { fitCanvas(); cv.focus(); }
 fitCanvas();
 requestAnimationFrame(frame);
 
-// ---------- Mode publication (game.html) ----------
-// tools/publier.py copie ce fichier en game.html et y définit window.PUBLICATION (chemin de parametres.json) :
+// ---------- Mode publication (index.html) ----------
+// tools/publier.py copie ce fichier en index.html et y définit window.PUBLICATION (chemin de parametres.json) :
 // seulement l'écran du jeu, réglages hors jeu lus dans ce fichier, jeu chargé depuis le site (liste jeu/liste.json).
 // F : plein écran (Échap y reste la touche du menu, grâce au verrouillage du clavier de Chrome et Edge).
 // Mode tactile (ajout du lecteur) : un appareil dont le seul pointeur est un doigt (pas de souris ni de pavé tactile)

@@ -515,7 +515,9 @@ const SON = (() => {
       v.done = v.off = true;
       const r = fast ? 0.02 : v.r, g = v.env.gain;
       try {
-        if (g.cancelAndHoldAtTime) g.cancelAndHoldAtTime(t); else { g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); }
+        // Firefox n'a pas cancelAndHoldAtTime, et son g.value ne suit pas les rampes programmées (il vaut 1) : sans
+        // la valeur calculée de l'enveloppe, chaque note relâchée remontait à plein volume (son 5 fois plus fort, brouillé)
+        if (g.cancelAndHoldAtTime) g.cancelAndHoldAtTime(t); else { g.cancelScheduledValues(t); g.setValueAtTime(v.envAt ? v.envAt(t) : g.value, t); }
         g.setTargetAtTime(0, t, Math.max(0.003, v.sampled ? r / 11 : r / 4));   // DLS : −96 dB en r, linéaire en dB
         v.srcs.forEach(s => s.stop(t + Math.min(r, 8) + 0.05));
         if (v.lfos) v.lfos.forEach(o => o.stop(t + Math.min(r, 8) + 0.05));
@@ -607,10 +609,14 @@ const SON = (() => {
         const sus = Math.max(r.sustain, 1e-4);
         if (r.sustain < 0.999) g.exponentialRampToValueAtTime(peak * sus, th + dec * Math.min(1, -20 * Math.log10(sus) / r.dbRange));
         if (r.sustain <= 1e-4) g.setValueAtTime(0, th + dec);
+        // valeur de l'enveloppe à l'instant u, pour le relâchement là où cancelAndHoldAtTime manque (Firefox)
+        const td = th + (r.sustain < 0.999 ? dec * Math.min(1, -20 * Math.log10(sus) / r.dbRange) : 0);
+        const envAt = u => u <= t + delay ? 0 : u < ta ? peak * (u - t - delay) / att : u <= th ? peak
+          : r.sustain <= 1e-4 && u >= th + dec ? 0 : u < td ? peak * Math.pow(sus, (u - th) / (td - th)) : peak * sus;
         src.start(t);
         if (!r.loop) src.stop(t + delay + att + hold + s.data.length / s.rate / src.playbackRate.value + 0.05);
         else if (r.sustain <= 1e-4) src.stop(th + dec + 0.05);
-        const voice = { ch: n, key, env, srcs: [src], det: [0], r: rel, sampled: true, loop: !!r.loop, group: r.group, menv, lfos, vibG, vibBase, cc1: r.cc1 || 0 };
+        const voice = { ch: n, key, env, envAt, srcs: [src], det: [0], r: rel, sampled: true, loop: !!r.loop, group: r.group, menv, lfos, vibG, vibBase, cc1: r.cc1 || 0 };
         src.i = 0;
         src.onended = () => {
           const i = this.voices.indexOf(voice); if (i >= 0) this.voices.splice(i, 1);
@@ -639,7 +645,9 @@ const SON = (() => {
       });
       if (f.noise) { const s = c.createBufferSource(), g = c.createGain(); s.buffer = noise; s.loop = true; g.gain.value = f.noise; s.connect(g); g.connect(flt); s.start(t); srcs.push(s); }
       if (f.s === 0) srcs.forEach(s => s.stop(t + f.a + f.d * 2 + 0.1));
-      return { ch: n, key, env, srcs, det, r: f.r };
+      const ta = t + f.a, sus = peak * f.s;             // valeur de l'enveloppe à l'instant u (relâchement sous Firefox)
+      const envAt = u => u <= t ? 0 : u < ta ? peak * (u - t) / f.a : sus + (peak - sus) * Math.exp(-(u - ta) / (f.d / 3));
+      return { ch: n, key, env, envAt, srcs, det, r: f.r };
     }
     drum(n, key, vel, t) {
       const c = audio(), out = this.chanOut(n), env = c.createGain(), amp = 0.35 * Math.pow(vel / 127, 1.4);

@@ -48,6 +48,7 @@ Langue du projet, des commentaires et de l'interface : **français**.
   - [x] commande 46 : interdire la téléportation magique
 - [x] Étape 3 : menus, inventaire, sauvegarde
   - [x] menu Échap : Objets (effets hors combat), Équipement, Status, Ordre, liste des magies, System
+  - [x] défilement fluide (ajout du lecteur, choisi dans System, gardé dans le navigateur) : chaque sous-pas est dessiné étalé sur les « vitesse » tops qu'il dure ; la logique reste celle de l'exe
   - [x] interface moderne du menu Échap (ajout du lecteur, choisie dans System, gardée dans le navigateur, pas dans les .sav) : mêmes fenêtres, rubriques à gauche, une fenêtre par personnage avec jauges
   - [x] écran d'accueil Nouveau / Charger, sauvegarde et chargement (format du lecteur) ; les écrans de démarrage de l'exe (logos d'ASCII et de RPG Maker) ne sont volontairement pas repris
   - [x] lire les .sav du jeu original (à bord d'un véhicule : d'après l'exe, pas encore vérifié sur un fichier)

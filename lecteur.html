@@ -197,7 +197,7 @@ async function openFolder(list, splash = true) {
   SON.stopMusic(); SON.music = { name: null }; SON.setFolder(k => folder.get(k));
   const sysMusic = rpg.music.map(m => ({ file: baseName(m.file), a: m.a, b: m.b }));
   G = {
-    rpg, folder, chara, sheets: {}, eventData: new Map(),
+    rpg, folder, chara, sheets: {}, eventData: new Map(), alpha: 1,
     party, hero: party[0], partyMask,
     inventory: rpg.inventory.slice(), gold: rpg.gold, switches: new Set(),
     script: null, wait: null, msg: null, choice: null, picture: null, refresh: false, over: false,
@@ -613,8 +613,11 @@ function frame(now) {
   if (G.wait || G.over || G.trans || G.menuOpen) G.acc = 0;     // message, choix ou attente : le moteur est arrêté (boucle 0x428135)
   readInput();
   if (G.loading) G.acc = 0;
-  while (G.acc >= T && !G.wait && !G.trans && !G.menuOpen) { G.acc -= T; tick(); }
-  render();
+  while (G.acc >= T && !G.wait && !G.trans && !G.menuOpen) { G.acc -= T; snapshot(); tick(); afterTick(); }
+  // défilement fluide : entre deux tops, dessin à mi-chemin entre l'état d'avant le dernier top et l'état actuel
+  const paused = G.wait || G.over || G.trans || G.menuOpen || G.loading;
+  G.alpha = smoothOn() && !paused ? Math.min(1, G.acc / T) : 1;
+  render(); G.alpha = 1;
   updateCursor();
   showInfo();
 }
@@ -1933,9 +1936,11 @@ async function menuOrder() {
 // System (0x423709(4)) : Save Game, Load Game, Screen Mode, Version, Exit
 async function menuSystem() {
   // ajout du lecteur, entre « Screen Mode » et « Version » : interface moderne du menu (gardée dans le navigateur)
+  // et, juste avant, le défilement fluide ; chaque ligne propose l'autre réglage
+  const ui1 = smoothOn() ? TX('Original scrolling', "Défilement d'origine") : TX('Smooth scrolling', 'Défilement fluide');
   const ui2 = modernUI() ? TX('Classic interface', 'Interface classique') : TX('Modern interface', 'Interface moderne');
-  const w = menuWin({ x: 80, y: 105, w: 220, items: $('fr').checked ? ['Sauvegarder', 'Charger', "Mode d'écran", ui2, 'Version', 'Quitter']
-    : ['Save Game', 'Load Game', 'Screen Mode', ui2, 'Version', 'Exit'] });
+  const w = menuWin({ x: 80, y: 105, w: 240, items: $('fr').checked ? ['Sauvegarder', 'Charger', "Mode d'écran", ui1, ui2, 'Version', 'Quitter']
+    : ['Save Game', 'Load Game', 'Screen Mode', ui1, ui2, 'Version', 'Exit'] });
   // 0x427565 : « Save Game » grisé si la sauvegarde libre n'est pas permise, ou pendant un trajet imposé au héros
   if (!saveAllowed() || G.hero.routeMode !== 0x1c) w.disabled.add(0);
   const k = await pick(w);
@@ -1943,14 +1948,15 @@ async function menuSystem() {
   if (k === 0) await saveGame();
   else if (k === 1) { if (await loadGame()) return true; }
   else if (k === 2) { if (document.fullscreenElement) document.exitFullscreen(); else $('view').requestFullscreen().catch(() => {}); }
-  else if (k === 3) {                                     // le menu se rouvre aussitôt dans la nouvelle interface
+  else if (k === 3) localStorage.setItem('rpg95-fluide', smoothOn() ? '0' : '1');
+  else if (k === 4) {                                     // le menu se rouvre aussitôt dans la nouvelle interface
     localStorage.setItem('rpg95-moderne', modernUI() ? '0' : '1'); G.reopenMenu = true; return true;
   }
   // Version : l'exe montre le titre du projet et la version du format (« RPG Maker 95 1.23 » dans Wolf) ; le
   // lecteur montre à la place sa version et les crédits (choix de l'utilisateur)
-  else if (k === 4) await flash(TX('Web version V1.0 by Wolfburner\nOriginal translation by Don Miguel. Thanks Don Miguel!',
+  else if (k === 5) await flash(TX('Web version V1.0 by Wolfburner\nOriginal translation by Don Miguel. Thanks Don Miguel!',
     'Version web V1.0 par Wolfburner\nTraduction originale par Don Miguel. Merci Don Miguel !'), 2);
-  else if (k === 5) { setTimeout(() => openFolder(G.fileList, false), 0); return true; }   // Exit : le lecteur revient à l'écran d'accueil
+  else if (k === 6) { setTimeout(() => openFolder(G.fileList, false), 0); return true; }   // Exit : le lecteur revient à l'écran d'accueil
   return false;
 }
 
@@ -2235,6 +2241,41 @@ async function applySave(s) {
 }
 
 // ---------- Dessin ----------
+// Défilement fluide (ajout du lecteur, option du menu System gardée dans le navigateur) : le jeu calcule toujours
+// par tops et par sous-pas de SUB_PX comme l'exe. Un personnage avance d'un sous-pas tous les « vitesse » tops
+// (0x420914, 0x4200FE) : le dessin étale ce sous-pas sur cette durée au lieu de le montrer d'un coup. La caméra suit
+// le rythme du héros. Un saut de plus d'une case (téléportation, nouvelle carte, bord d'une carte qui boucle) n'est
+// pas lissé ; pendant un message, un menu ou une transition, tout est dessiné à sa vraie place.
+function smoothOn() { return localStorage.getItem('rpg95-fluide') !== '0'; }
+function movers() { return G.actors.concat(walkers()); }
+function snapshot() {                     // avant un top
+  if (!G.map || !G.cam) return;
+  for (const a of movers()) a.before = pixelPos(a);
+  G.camBefore = camera(); G.mapBefore = G.map;
+}
+function afterTick() {                    // après un top : qui a bougé, et sur combien de tops étaler le sous-pas
+  G.tickN = (G.tickN || 0) + 1;
+  if (!G.map || !G.cam || G.mapBefore !== G.map) return;
+  const span = a => Math.max(1, (a.eventId ? a.speed : G.hero.speed) || 1);
+  for (const a of movers()) {
+    if (!a.before) continue;
+    const p = pixelPos(a);
+    if (p[0] !== a.before[0] || p[1] !== a.before[1]) a.glide = { from: a.before, n: G.tickN, span: span(a), map: G.map };
+  }
+  const c = camera();
+  if (c[0] !== G.camBefore[0] || c[1] !== G.camBefore[1]) G.camGlide = { from: G.camBefore, n: G.tickN, span: span(G.hero), map: G.map };
+}
+function glidePos(g, cur, MW, MH) {       // position dessinée entre le départ du sous-pas et sa vraie place
+  if (G.alpha >= 1 || !g || g.map !== G.map) return cur;
+  const f = Math.min(1, (G.tickN - g.n + G.alpha) / g.span);
+  if (f >= 1) return cur;
+  return cur.map((v, i) => {
+    const M = i ? MH : MW;
+    let d = v - g.from[i];
+    if (M) d = ((d % M) + M + M / 2) % M - M / 2;
+    return Math.abs(d) > 32 ? v : Math.round(v - d * (1 - f));
+  });
+}
 function pixelPos(a) {
   let px = a.x * 32, py = a.y * 32;
   if (a.dir >= 0 && a.dir <= 3) { px += DX[a.dir] * SUB_PX * a.sub; py += DY[a.dir] * SUB_PX * a.sub; }
@@ -2307,7 +2348,8 @@ function renderGame() {
   if (G.battle && G.battle.show) { drawBattle(); return; }
   // écran noir (début, carte pas encore révélée, écran d'accueil) ou image sur fond noir
   if (!G.map || G.scr < 0 || G.scr >= 2 || (G.picture && G.picture.black)) { renderOverlay(); return; }
-  const m = G.map, [cx, cy] = camera();
+  const m = G.map, MW0 = G.wrap ? m.w * 32 : 0, MH0 = G.wrap ? m.h * 32 : 0;
+  const [cx, cy] = glidePos(G.camGlide, camera(), MW0, MH0);
   const x0 = Math.floor(cx / 32), y0 = Math.floor(cy / 32), ox = cx - x0 * 32, oy = cy - y0 * 32;
   for (let j = 0; j <= 15; j++) for (let i = 0; i <= 20; i++) {
     let x = x0 + i, y = y0 + j;
@@ -2319,7 +2361,7 @@ function renderGame() {
   const items = [];
   const add = (a, order) => {
     if (a.eventId && a.vis === 0x1b) return;
-    let [px, py] = pixelPos(a);
+    let [px, py] = glidePos(a.glide, pixelPos(a), MW0, MH0);
     let sx = px - cx, sy = py - cy;
     if (G.wrap) { sx = ((sx % MW) + MW) % MW; sy = ((sy % MH) + MH) % MH; if (sx > SCREEN_W) sx -= MW; if (sy > SCREEN_H) sy -= MH; }
     const row = (a.sub >= 2 && a.dir >= 0 && a.dir <= 3) ? a.ty : a.y;

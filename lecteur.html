@@ -1591,8 +1591,8 @@ async function menuMain() {
     if (k === 0) await (mod ? menuItemsM() : menuItems());
     else if (k === 1) await (mod ? menuMagicM() : menuMagic());
     else if (k === 2) await (mod ? menuEquipM() : menuEquip());
-    else if (k === 3) await menuStatus();
-    else if (k === 4) await menuOrder();
+    else if (k === 3) await (mod ? menuStatusM() : menuStatus());
+    else if (k === 4) await (mod ? menuOrderM() : menuOrder());
     else if (k === 5 && await menuSystem()) break;
   }
 }
@@ -1633,17 +1633,21 @@ function drawCard(a, x, y, ww, h, o = {}) {
   rightText(o.right ? o.right(c) : `${TX('Lv.', 'Niv.')} ${c.level}`, x + ww - 13, top);
   ui.font = SMALL;
   // jauges : PV en rouge, PM en bleu, dans les deux styles de fenêtres (demande de l'utilisateur)
+  gauges(c, x + 60, top + 26, x + 96, 210, x + ww - 13);
+  ui.font = FONT;
+}
+function gauges(c, lx, y, bx, bw, rx) {      // PV puis PM : libellé, jauge, valeurs (police SMALL)
+  const tr = $('transp').checked;
   [[TX('HP', 'PV'), c.hp, c.maxHp, '#e02828'], [TX('MP', 'PM'), c.mp, c.maxMp, '#2f6bff']].forEach(([l, v, m, col], j) => {
-    const ry = top + 26 + j * 22, bx = x + 96, bw = 210;
-    drawText(l, x + 60, ry);
+    const ry = y + j * 22;
+    drawText(l, lx, ry);
     if (tr) { ui.strokeStyle = '#fff'; ui.lineWidth = 1; ui.strokeRect(bx + 0.5, ry + 4.5, bw, 9); }
     else { ui.fillStyle = '#808080'; ui.fillRect(bx, ry + 4, bw + 1, 1); ui.fillRect(bx, ry + 4, 1, 10);
       ui.fillStyle = '#fff'; ui.fillRect(bx + 1, ry + 5, bw, 9); }
     ui.fillStyle = col;
     ui.fillRect(bx + 2, ry + 6, Math.round((bw - 3) * Math.max(0, Math.min(1, m ? v / m : 0))), 6);
-    rightText(`${v}/${m}`, x + ww - 13, ry);
+    rightText(`${v}/${m}`, rx, ry);
   });
-  ui.font = FONT;
 }
 function modernDecor(main) {
   Object.assign(main, { x: 24, y: 24, w: 170 });
@@ -1860,6 +1864,61 @@ async function equipSlotsM(ch) {
       if (k >= 0) { slot = -1; await equipApply(ch, s, ids[k]); }
     }
   } finally { closeWin(sw); closeWin(d); closeWin(head); }
+}
+
+function systemHelp(i, off) {
+  return [off ? TX('Saving is only possible at the save points of the game.', 'On ne sauvegarde ici qu\'aux points prévus par le jeu.')
+              : TX('Saves the game to a .sav file.', 'Enregistre la partie dans un fichier .sav.'),
+    TX('Resumes a saved game (.sav from this player or from the original game).', 'Reprend une partie sauvegardée (.sav du lecteur ou du jeu original).'),
+    TX('Switches between full screen and window.', 'Passe en plein écran ou revient en fenêtre.'),
+    smoothOn() ? TX('Now: smooth scrolling. Back to the exact steps of the original.', "Actuel : défilement fluide. Revenir aux pas exacts de l'original.")
+               : TX('Now: original scrolling. Draw movements smoothly.', "Actuel : défilement d'origine. Dessiner les déplacements en continu."),
+    TX('Now: modern interface. Back to the windows of the original.', "Actuel : interface moderne. Revenir aux fenêtres de l'original."),
+    TX('Version of the web player and credits.', 'Version du lecteur web et remerciements.'),
+    TX('Back to the title screen.', "Retour à l'écran d'accueil.")][i] || '';
+}
+// Status : une grande fenêtre par personnage (mêmes valeurs que la fenêtre de l'exe, 0x42539C)
+async function menuStatusM() {
+  for (;;) {
+    const ch = await pickCard(TX('Status of whom?', 'Status de qui ?'));
+    if (!ch) return;
+    hint('Esc: back', 'Échap : retour');
+    const a = walkerOf(ch), fr = $('fr').checked;
+    const w = menuWin({ x: 206, y: 24, w: 410, h: 384, items: [], cursor: false, draw: w => {
+      const x = w.x, y = w.y, st = ch.hp <= 0 ? STR(26) : ch.state ? STR(21 + Math.log2(ch.state & -ch.state)) : STR(20);
+      faceAt(a, x + 14, y + 16);
+      drawText(ch.name, x + 60, y + 12); rightText(`${TX('Level', 'Niveau')} ${ch.level}`, x + w.w - 14, y + 12);
+      ui.font = SMALL; drawText(st.trim(), x + 60, y + 34);
+      gauges(ch, x + 14, y + 62, x + 50, 250, x + w.w - 14);
+      ui.font = FONT;
+      const line = yy => { ui.fillStyle = $('transp').checked ? 'rgba(255,255,255,0.6)' : '#808080'; ui.fillRect(x + 12, yy, w.w - 24, 1); };
+      line(y + 112);
+      const L = fr ? ['EXP', 'Niv. suivant', 'Force', 'Int.', 'Attaque', 'Défense', 'Déf. magique', 'Vitesse', 'Chance']
+        : ['EXP', 'Next level', 'Power', 'Int.', 'Attack', 'Defence', 'Magic def.', 'Speed', 'Luck'];
+      [ch.exp, ch.level >= 100 ? '-----' : ch.level * ch.level * 10 - ch.exp, ch.pw, ch.int, ch.atk, ch.dfn, equipStat(ch, 4), ch.speed, ch.luck]
+        .forEach((v, i) => { drawText(L[i], x + 14, y + 124 + i * 27); rightText(v, x + 190, y + 124 + i * 27); });
+      for (let s = 0; s < 5; s++) {
+        const it = ch.equip[s], yy = y + 124 + s * 48;
+        ui.font = SMALL; drawText(STR(10 + s), x + 214, yy); ui.font = FONT;
+        drawText(fitText(it >= 0 && G.items[it] ? G.items[it].name : '—', 180), x + 214, yy + 18);
+      }
+    } });
+    await pick(w);
+    closeWin(w);
+  }
+}
+// Ordre : deux personnages qui échangent leur place (comme menuOrder)
+async function menuOrderM() {
+  for (;;) {
+    const a = await pickCard(TX('Order: who moves?', 'Ordre : qui déplacer ?'));
+    if (!a) return;
+    const b = await pickCard(TX(`Swap ${a.name} with whom?`, `Échanger ${a.name} avec qui ?`),
+      c => c === a ? TX('Chosen', 'Choisi') : `${TX('Lv.', 'Niv.')} ${c.level}`);
+    if (!b || a === b) continue;
+    const pa = G.party.find(p => p.charIndex === a.id), pb = G.party.find(p => p.charIndex === b.id);
+    [pa.charIndex, pb.charIndex] = [pb.charIndex, pa.charIndex];
+    [pa.graphic, pb.graphic] = [pb.graphic, pa.graphic];
+  }
 }
 
 // Status : fenêtre de 0x42539C
@@ -2151,8 +2210,15 @@ async function menuSystem() {
     : ['Save Game', 'Load Game', 'Screen Mode', ui1, ui2, 'Version', 'Exit'] });
   // 0x427565 : « Save Game » grisé si la sauvegarde libre n'est pas permise, ou pendant un trajet imposé au héros
   if (!saveAllowed() || G.hero.routeMode !== 0x1c) w.disabled.add(0);
+  let help = null;
+  if (G.modern) {                         // interface moderne : à droite des rubriques, avec une ligne d'explication
+    Object.assign(w, { x: 206, y: 24, w: 410, placed: true });
+    hint('Enter: select · Esc: back', 'Entrée : choisir · Échap : retour');
+    help = infoWin(193, 62, hw => { ui.font = SMALL; wrapLines(systemHelp(w.sel, w.disabled.has(w.sel)), hw.w - 26).slice(0, 2)
+      .forEach((l, i) => drawText(l, hw.x + 13, hw.y + 11 + i * 20)); ui.font = FONT; });
+  }
   const k = await pick(w);
-  closeWin(w);
+  closeWin(w); if (help) closeWin(help);
   if (k === 0) await saveGame();
   else if (k === 1) { if (await loadGame()) return true; }
   else if (k === 2) { if (document.fullscreenElement) document.exitFullscreen(); else $('view').requestFullscreen().catch(() => {}); }

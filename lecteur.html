@@ -1932,9 +1932,10 @@ async function menuOrder() {
 
 // System (0x423709(4)) : Save Game, Load Game, Screen Mode, Version, Exit
 async function menuSystem() {
-  // dernière ligne, ajout du lecteur : interface moderne du menu (gardée dans le navigateur)
+  // ajout du lecteur, entre « Screen Mode » et « Version » : interface moderne du menu (gardée dans le navigateur)
   const ui2 = modernUI() ? TX('Classic interface', 'Interface classique') : TX('Modern interface', 'Interface moderne');
-  const w = menuWin({ x: 80, y: 105, w: 220, items: ($('fr').checked ? ['Sauvegarder', 'Charger', "Mode d'écran", 'Version', 'Quitter'] : ['Save Game', 'Load Game', 'Screen Mode', 'Version', 'Exit']).concat(ui2) });
+  const w = menuWin({ x: 80, y: 105, w: 220, items: $('fr').checked ? ['Sauvegarder', 'Charger', "Mode d'écran", ui2, 'Version', 'Quitter']
+    : ['Save Game', 'Load Game', 'Screen Mode', ui2, 'Version', 'Exit'] });
   // 0x427565 : « Save Game » grisé si la sauvegarde libre n'est pas permise, ou pendant un trajet imposé au héros
   if (!saveAllowed() || G.hero.routeMode !== 0x1c) w.disabled.add(0);
   const k = await pick(w);
@@ -1942,14 +1943,14 @@ async function menuSystem() {
   if (k === 0) await saveGame();
   else if (k === 1) { if (await loadGame()) return true; }
   else if (k === 2) { if (document.fullscreenElement) document.exitFullscreen(); else $('view').requestFullscreen().catch(() => {}); }
-  // Version : l'exe montre le titre du projet et la version du format (« RPG Maker 95 1.23 » dans Wolf) ; le
-  // lecteur montre à la place sa version et les crédits (choix de l'utilisateur)
-  else if (k === 3) await flash(TX('Web version V1.0 by Wolfburner\nOriginal translation by Don Miguel. Thanks Don Miguel!',
-    'Version web V1.0 par Wolfburner\nTraduction originale par Don Miguel. Merci Don Miguel !'), 2);
-  else if (k === 4) { setTimeout(() => openFolder(G.fileList, false), 0); return true; }   // Exit : le lecteur revient à l'écran d'accueil
-  else if (k === 5) {                                     // le menu se rouvre aussitôt dans la nouvelle interface
+  else if (k === 3) {                                     // le menu se rouvre aussitôt dans la nouvelle interface
     localStorage.setItem('rpg95-moderne', modernUI() ? '0' : '1'); G.reopenMenu = true; return true;
   }
+  // Version : l'exe montre le titre du projet et la version du format (« RPG Maker 95 1.23 » dans Wolf) ; le
+  // lecteur montre à la place sa version et les crédits (choix de l'utilisateur)
+  else if (k === 4) await flash(TX('Web version V1.0 by Wolfburner\nOriginal translation by Don Miguel. Thanks Don Miguel!',
+    'Version web V1.0 par Wolfburner\nTraduction originale par Don Miguel. Merci Don Miguel !'), 2);
+  else if (k === 5) { setTimeout(() => openFolder(G.fileList, false), 0); return true; }   // Exit : le lecteur revient à l'écran d'accueil
   return false;
 }
 

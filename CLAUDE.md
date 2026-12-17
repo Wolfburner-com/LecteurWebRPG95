@@ -52,6 +52,7 @@ Langue du projet, des commentaires et de l'interface : **français**.
   - [x] interface moderne du menu Échap (ajout du lecteur, choisie dans System, gardée dans le navigateur, pas dans les .sav) : mêmes fenêtres, rubriques à gauche, une fenêtre par personnage avec jauges ; tous les sous-menus au même style (Objets, Magie, Équipement : liste et fenêtre de détails ; Status : une grande fenêtre ; Ordre : choix dans les fenêtres de l'équipe ; Système : ligne d'explication) ; en combat, fenêtre de l'équipe à la taille d'origine avec jauges, commandes en colonne au-dessus, cible désignée sur le monstre (flèche) ou sur la ligne de l'allié
   - [x] écran d'accueil Nouveau / Charger, sauvegarde et chargement (format du lecteur) ; les écrans de démarrage de l'exe (logos d'ASCII et de RPG Maker) ne sont volontairement pas repris
   - [x] lire les .sav du jeu original (à bord d'un véhicule : d'après l'exe, pas encore vérifié sur un fichier)
+  - [ ] plus tard : écrire aussi les .sav au format de l'exe, pour reprendre dans le jeu original une partie commencée dans le lecteur (demandé le 17/12/2026)
   - [x] magies hors combat (soins, états, réveil) et parchemins
   - [x] téléportation et fuite (champs magiques, commandes 34 et 45), objets de type 9
 - [x] Étape 4 : combats (formules exactes reprises de l'exe)

@@ -221,7 +221,8 @@ async function openFolder(list, splash = true) {
   G.fileList = list;
   cv.focus();
   loadCursors();
-  if (splash) { if (PUB && PUB.logo) await logoScreen(); await splashScreens(); }
+  // publication : le logo seul ; les écrans ASCII et RPG Maker de l'exe ne sont montrés que dans le lecteur
+  if (splash) { if (PUB) { if (PUB.logo) await logoScreen(); } else await splashScreens(); }
   await titleScreen();
 }
 

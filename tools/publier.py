@@ -7,7 +7,6 @@ Contenu du dossier produit (à copier tel quel sur un hébergement web ; il ne m
   rpg95.js, combat.js, son.js
   parametres.json      réglages hors jeu (gardé s'il existe déjà : on peut le modifier à la main)
   logo.jpg             logo affiché avant les écrans de démarrage (ressources/logo.jpg, ou --logo)
-  demarrage/           écrans ASCII et RPG Maker 95, extraits de l'exe du jeu (bitmaps 1 et 2)
   curseurs/            curseurs de souris de l'exe (n°.cur)
   sons/                banque d'instruments (sons/banque.sf2) et sa licence
   jeu/                 fichiers du jeu, sauf l'exe et les sauvegardes, et jeu/liste.json
@@ -23,26 +22,6 @@ import sys
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXCLUS = ('.exe', '.sav', '.tmp', '.lzh', '.dll', '.ini', '.log', '.bak')
 MARQUE = '.publication-rpg95'           # fichier témoin : on ne vide que des dossiers créés par ce script
-
-
-def bitmaps_exe(chemin):
-    """Bitmaps (RT_BITMAP) d'un exe Windows, en fichiers .bmp complets : {n°: octets}."""
-    import pefile
-    pe = pefile.PE(chemin, fast_load=False)
-    out = {}
-    res = getattr(pe, 'DIRECTORY_ENTRY_RESOURCE', None)
-    for t in (res.entries if res else []):
-        if t.id != 2:                    # RT_BITMAP
-            continue
-        for e in t.directory.entries:
-            d = e.directory.entries[0].data.struct
-            dib = pe.get_data(d.OffsetToData, d.Size)
-            taille, = struct.unpack_from('<I', dib, 0)
-            bpp, comp, nb = struct.unpack_from('<H', dib, 14)[0], struct.unpack_from('<I', dib, 16)[0], struct.unpack_from('<I', dib, 32)[0]
-            npal = nb or (1 << bpp if bpp <= 8 else 0)
-            debut = 14 + taille + 4 * npal + (12 if comp == 3 else 0)
-            out[e.id] = b'BM' + struct.pack('<IHHI', 14 + len(dib), 0, 0, debut) + dib
-    return out
 
 
 def curseurs_exe(chemin):
@@ -124,36 +103,27 @@ def main():
         if f.lower().startswith('licence'):
             copie(os.path.join(RACINE, 'sons', f), os.path.join(sortie, 'sons'))
 
-    # Logo, et écrans de démarrage tirés de l'exe (qui, lui, n'est pas publié)
+    # Logo, montré seul au lancement
     logo = None
     if a.logo and os.path.exists(a.logo):
         logo = 'logo' + os.path.splitext(a.logo)[1].lower()
         copie(a.logo, os.path.join(sortie, logo))
+    # Curseurs de souris tirés de l'exe (qui, lui, n'est pas publié). Les écrans de démarrage ASCII et RPG Maker
+    # ne sont pas publiés : au lancement, seul le logo est montré (choix de l'utilisateur).
     demarrage, curseurs = [], {}
     for f in fichiers:
         if f.lower().endswith('.exe'):
             try:
-                bm = bitmaps_exe(os.path.join(jeu, f))
+                cs = curseurs_exe(os.path.join(jeu, f))
             except Exception as e:
                 print('Exe illisible :', f, e)
                 continue
-            try:                         # curseurs de souris du jeu (flèche, main, Auto Battle)
-                cs = curseurs_exe(os.path.join(jeu, f))
-            except Exception:
-                cs = {}
             if cs:
                 os.makedirs(os.path.join(sortie, 'curseurs'), exist_ok=True)
                 for n, octets in cs.items():
                     open(os.path.join(sortie, 'curseurs', f'{n}.cur'), 'wb').write(octets)
                     curseurs[str(n)] = f'curseurs/{n}.cur'
-            if 1 in bm and 2 in bm:
-                os.makedirs(os.path.join(sortie, 'demarrage'))
-                for n, nom in ((1, 'ascii.bmp'), (2, 'rpgmaker.bmp')):
-                    open(os.path.join(sortie, 'demarrage', nom), 'wb').write(bm[n])
-                    demarrage.append('demarrage/' + nom)
                 break
-    if not demarrage:
-        print("Pas d'exe avec les écrans de démarrage : ils ne seront pas montrés.")
 
     # Fichiers du jeu
     os.makedirs(os.path.join(sortie, 'jeu'))

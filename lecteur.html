@@ -69,7 +69,7 @@
     <h2>État</h2>
     <div id="info"></div>
     <h2>Commandes</h2>
-    <div class="aide">Flèches, ZQSD ou pavé numérique (8 4 2 6) : marcher, et se déplacer dans les menus.<br>Entrée ou Espace : parler / examiner, faire défiler les messages, valider un choix.<br>Clic dans l'écran : faire défiler les messages ; clic sur une réponse : la choisir.<br>Échap ou clic droit : menu (Objets, Magie, Équipement, Status, Ordre, System), et retour en arrière dans le menu.</div>
+    <div class="aide">Flèches, ZQSD ou pavé numérique (8 4 2 6) : marcher, et se déplacer dans les menus.<br>Entrée ou Espace : parler / examiner, faire défiler les messages, valider un choix.<br>Clic dans l'écran : faire défiler les messages ; clic sur une réponse : la choisir.<br>Échap ou clic droit : menu (Objets, Magie, Équipement, Status, Ordre, System), et retour en arrière dans le menu.<br>L'écran d'accueil a aussi une rubrique « Commandes » (sauf sur smartphone).</div>
     <h2>Scripts exécutés</h2>
     <div class="aide">Chaque script lancé, et les commandes qui ne sont pas encore reprises de l'exe (combats, magasins, musique…).</div>
     <div id="log"></div>
@@ -808,6 +808,54 @@ function choiceLayout(items, y) {
   return { pos: { y, w }, center: true, rowH: 21, pad: 1 };
 }
 // Choix qu'on peut quitter par Échap (auberge, magasin : réponse −1)
+// Fenêtre « Commandes » de l'écran d'accueil (ajout du lecteur) : Échap, Entrée ou un clic à côté la ferment.
+async function helpWindow() {
+  const w = menuWin({ x: 50, y: 70, w: 540, h: 0, items: [], cursor: false, closeOutside: true, draw: drawHelp });
+  const lines = drawHelp(w, true);
+  w.h = lines * LINE_H + 2 * PAD_Y + 4;
+  w.y = Math.max(8, (SCREEN_H - w.h) >> 1);
+  await pick(w);
+  closeWin(w);
+}
+function helpText() {
+  const fr = $('fr').checked, L = [];
+  if (fr) {
+    L.push(['Commandes', true], ['Clavier', true],
+      ['Flèches, ZQSD (WASD en QWERTY) ou pavé numérique : marcher, se déplacer dans les menus'],
+      ['Entrée ou Espace : parler, examiner, valider, faire défiler les messages'],
+      ['Échap : ouvrir le menu, revenir en arrière'],
+      ...(PUB ? [['F : plein écran']] : []),
+      ['Souris', true],
+      ['Clic : faire défiler les messages, choisir une réponse ou une ligne de menu'],
+      ['Clic droit : comme Échap']);
+  } else {
+    L.push(['Controls', true], ['Keyboard', true],
+      ['Arrows, WASD or numeric keypad: walk, move in menus'],
+      ['Enter or Space: talk, examine, confirm, scroll messages'],
+      ['Escape: open the menu, go back'],
+      ...(PUB ? [['F: full screen']] : []),
+      ['Mouse', true],
+      ['Click: scroll messages, pick an answer or a menu line'],
+      ['Right click: same as Escape']);
+  }
+  return L;
+}
+function drawHelp(w, measure) {
+  ctx.font = FONT;
+  let n = 0;
+  const x = w.x + PAD_X, y0 = w.y + PAD_Y;
+  helpText().forEach(([t, titre], i) => {
+    if (titre && i) n += 0.5;                // un peu d'espace avant chaque rubrique
+    const ls = titre ? [t] : wrapLines('• ' + t, w.w - 2 * PAD_X - 14);
+    ls.forEach((l, k) => {
+      if (!measure) {
+        if (titre) { ui.fillStyle = $('transp').checked ? '#ff0' : '#000080'; ui.fillText(l, x, y0 + n * LINE_H); } else drawText(l, x + (k ? 12 : 0), y0 + n * LINE_H);
+      }
+      n++;
+    });
+  });
+  return Math.ceil(n);
+}
 async function choose(items, y) {
   G.choice = Object.assign({ items, sel: 0, cancel: true }, choiceLayout(items, y));
   await waitFor({ choice: true });
@@ -1891,12 +1939,15 @@ async function titleScreen() {
     G.scr = -2;
     y = top + h - (h >> 2);
   }
-  for (;;) {
-    G.choice = { items: ['Nouveau', 'Charger'], sel: 0, pos: { y, w: 156 }, center: true, rowH: 21, pad: 1 };   // taille relevée sur une capture
+  // Ajout du lecteur : « Commandes » (aide des touches), seulement avec un clavier et une souris, pas sur smartphone
+  const aide = matchMedia('(any-pointer: fine)').matches;
+  for (let sel = 0; ;) {
+    G.choice = { items: aide ? ['Nouveau', 'Charger', TX('Controls', 'Commandes')] : ['Nouveau', 'Charger'], sel, pos: { y, w: 156 }, center: true, rowH: 21, pad: 1 };   // taille relevée sur une capture
     await waitFor({ choice: true });
-    const sel = G.choice.sel;
+    sel = G.choice.sel;
     G.choice = null;
     if (sel === 0) { await newGame(); return; }
+    if (sel === 2) { await helpWindow(); continue; }
     if (await loadGame()) return;          // chargement annulé ou impossible : retour à l'accueil
   }
 }
@@ -2327,6 +2378,7 @@ cv.addEventListener('click', e => {
   G.lastClick = { y: screenPoint(e)[1], t: performance.now() };
   if (G.wait && G.wait.menu) {           // menu : clic sur une ligne pour la choisir, sur << >> pour changer de page
     const w = G.wait.menu, [px, py] = screenPoint(e);
+    if (w.closeOutside) { if (px < w.x || px >= w.x + w.w || py < w.y || py >= w.y + winHeight(w)) menuAnswer(-1); return; }
     if (w.cursor === false) { menuAnswer(0); return; }
     const i = winItemAt(w, px, py);
     if (i >= 0) { w.sel = i; menuAnswer(i); return; }

@@ -66,6 +66,10 @@ def main():
     ancre = '<script src="rpg95.js"></script>'
     assert html.count(ancre) == 1
     html = html.replace(ancre, '<script>window.PUBLICATION = "parametres.json";</script>\n' + ancre)
+    # Mode publication dès le premier affichage : sans ça, l'interface du lecteur (en-tête, panneau, message
+    # « Ouvre le dossier… ») apparaissait un instant, le temps que les scripts du bas de la page s'exécutent.
+    assert html.count('<body>') == 1
+    html = html.replace('<body>', '<body class="pub">')
     open(os.path.join(sortie, 'game.html'), 'w', encoding='utf-8', newline='\n').write(html)
     for f in ('rpg95.js', 'combat.js', 'son.js'):
         copie(os.path.join(RACINE, f), sortie)

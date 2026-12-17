@@ -32,6 +32,7 @@
   body.pub header, body.pub #side { display:none; }
   body.pub #app { grid-template-columns:1fr; grid-template-rows:1fr; }
   body.pub #view, body.pub #drop { background:#000; }
+  body.pub #drop > div:not(.pubmsg) { visibility:hidden; }   /* pas de « Ouvre le dossier… » avant le chargement */
   /* Mode tactile (smartphone, tablette) : croix directionnelle à gauche, Action et Menu à droite */
   #tactile, #fsBtn, #touchStart, #decaleBtn { display:none; }
   body.tactile { touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; overscroll-behavior:none; }
@@ -3018,7 +3019,7 @@ async function toggleFullscreen() {
 }
 async function startPublication() {
   document.body.classList.add('pub');
-  const msg = t => { $('drop').innerHTML = '<div>' + escapeHtml(t) + '</div>'; };
+  const msg = t => { $('drop').innerHTML = '<div class="pubmsg">' + escapeHtml(t) + '</div>'; };
   msg('Chargement…');
   PUB = Object.assign({ textesFrancais: true, couleurs256: true, topHorloge: 31.25, volume: 80, banque: 'sons/banque.sf2',
     jeu: 'jeu/', logo: null, curseursJeu: true }, await (await fetch(window.PUBLICATION)).json());
@@ -3055,7 +3056,7 @@ async function startPublication() {
 }
 if (window.PUBLICATION) startPublication().catch(e => {
   if (PRE) PRE.error = 'Impossible de charger le jeu : ' + e.message;
-  else $('drop').innerHTML = '<div>Impossible de charger le jeu : ' + escapeHtml(e.message) + '</div>';
+  else $('drop').innerHTML = '<div class="pubmsg">Impossible de charger le jeu : ' + escapeHtml(e.message) + '</div>';
   console.error(e);
 });
 </script>

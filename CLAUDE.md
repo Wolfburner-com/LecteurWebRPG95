@@ -9,7 +9,7 @@ Langue du projet, des commentaires et de l'interface : **français**.
 - Jeu de test : `C:\RPG95\Wolf\`, le jeu « Wolf » de l'utilisateur (Wolf.RPG, 727 eveNNNNN.dat, mchip*.bmp, chara.bmp, .ATR, .mid, .wav).
 - Exécutable de référence : `C:\RPG95\Wolf\Wolfdemo2.exe`, identique à `game_engl_123.exe` sauf quelques textes. C'est lui qu'on désassemble pour vérifier chaque comportement.
 - Installation : `C:\RPG95\` (éditeur, données par défaut dans DAT, BMP, SYS\BGM, SYS\SE).
-- Les ressources graphiques et sonores d'ASCII ne vont jamais dans le dépôt git : le lecteur lit les fichiers de l'utilisateur en local. Pour la mise en ligne de son jeu (`tools/publier.py`), l'utilisateur a choisi de tout publier, sons d'ASCII compris (mais pas les écrans de démarrage ASCII et RPG Maker) : c'est sa décision, sous sa responsabilité.
+- Les ressources graphiques et sonores d'ASCII ne vont jamais dans le dépôt git : le lecteur lit les fichiers de l'utilisateur en local. Pour la mise en ligne de son jeu (`tools/publier.py`), l'utilisateur a choisi de tout publier, sons d'ASCII compris. Les logos d'ASCII et de RPG Maker de l'exe ne sont montrés nulle part (ni lecteur, ni publication) : c'est sa décision, sous sa responsabilité.
 
 ## Contenu du dépôt
 - `rpg95.js` : lecture des fichiers (.RPG, eve*.dat, images), commune au visualiseur et au lecteur. Chargé par `<script src>`, pas de module ES (pour que ça marche en `file://`).
@@ -22,7 +22,7 @@ Langue du projet, des commentaires et de l'interface : **français**.
 - `tools/rpgparse.py` : lecteur Python de référence (.RPG + eve*.dat). Pratique pour explorer les données.
 - `tools/desasm.py` : désassembleur (Capstone + pefile, à lancer avec `py -3.13 -P`), qui remplace objdump, absent de cette machine.
 - `tools/serveur_test.py` : petit serveur local (projet sur `/app/`, jeu sur `/jeu/`) pour tester le lecteur dans le navigateur intégré. Dans la page, on crée les `File` à partir de `/jeu/liste.json` puis on appelle `openFolder(files)`. Configuration `test-wolf` dans `.claude/launch.json` (non versionné).
-- `tools/publier.py` (ou `publier.bat`, par double-clic : jeu `C:\RPG95\Wolf` par défaut) : génère sur demande le dossier `publication/` (hors dépôt) à mettre en ligne : `game.html` (copie de `lecteur.html` avec `window.PUBLICATION`, qui n'affiche que l'écran du jeu), les .js, `parametres.json` (réglages hors jeu, gardé d'une génération à l'autre), le logo `ressources/logo.jpg` (Wolfburner Software, montré avec une barre de chargement pendant le téléchargement, attend un clic pour autoriser le son ; seul écran de démarrage de la version publiée, sans les logos ASCII et RPG Maker), les curseurs de souris extraits de l'exe, `sons/banque.sf2` et les fichiers du jeu sans l'exe ni les sauvegardes. `lecteur.html` reste le seul fichier de travail : le mode publication y est écrit une fois. Sur smartphone ou tablette (seul pointeur : le doigt), mode tactile : plein écran proposé sous le logo, croix directionnelle à gauche, boutons Action (Entrée) et Menu (Échap) à droite, bouton pour revenir en plein écran.
+- `tools/publier.py` (ou `publier.bat`, par double-clic : jeu `C:\RPG95\Wolf` par défaut) : génère sur demande le dossier `publication/` (hors dépôt) à mettre en ligne : `game.html` (copie de `lecteur.html` avec `window.PUBLICATION`, qui n'affiche que l'écran du jeu), les .js, `parametres.json` (réglages hors jeu, gardé d'une génération à l'autre), le logo `ressources/logo.jpg` (Wolfburner Software, montré avec une barre de chargement pendant le téléchargement, attend un clic pour autoriser le son ) ; seul écran de démarrage, les curseurs de souris extraits de l'exe, `sons/banque.sf2` et les fichiers du jeu sans l'exe ni les sauvegardes. `lecteur.html` reste le seul fichier de travail : le mode publication y est écrit une fois. Sur smartphone ou tablette (seul pointeur : le doigt), mode tactile : plein écran proposé sous le logo, croix directionnelle à gauche, boutons Action (Entrée) et Menu (Échap) à droite, bouton pour revenir en plein écran.
 - `tools/textes.py` : extraction et correction des textes affichés des événements (`extraire`, `appliquer` avec sauvegarde des originaux).
 - `tools/blast.py`, `tools/is3x.py` : décompression des archives InstallShield 3 (installeur).
 
@@ -48,7 +48,7 @@ Langue du projet, des commentaires et de l'interface : **français**.
   - [x] commande 46 : interdire la téléportation magique
 - [x] Étape 3 : menus, inventaire, sauvegarde
   - [x] menu Échap : Objets (effets hors combat), Équipement, Status, Ordre, liste des magies, System
-  - [x] écrans de démarrage (logos ASCII et RPG Maker lus dans l'exe du joueur), écran d'accueil Nouveau / Charger, sauvegarde et chargement (format du lecteur)
+  - [x] écran d'accueil Nouveau / Charger, sauvegarde et chargement (format du lecteur) ; les écrans de démarrage de l'exe (logos d'ASCII et de RPG Maker) ne sont volontairement pas repris
   - [x] lire les .sav du jeu original (à bord d'un véhicule : d'après l'exe, pas encore vérifié sur un fichier)
   - [x] magies hors combat (soins, états, réveil) et parchemins
   - [x] téléportation et fuite (champs magiques, commandes 34 et 45), objets de type 9

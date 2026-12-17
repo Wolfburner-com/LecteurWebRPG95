@@ -160,7 +160,7 @@ const RPG95 = (() => {
     };
   }
 
-  // Ressources d'un exe Windows d'un type donné (2 = RT_BITMAP, 1 = RT_CURSOR) : Map n° → octets (Uint8Array).
+  // Ressources d'un exe Windows d'un type donné (1 = RT_CURSOR) : Map n° → octets (Uint8Array).
   function exeResources(buf, type) {
     const v = new DataView(buf), out = new Map();
     try {
@@ -187,21 +187,6 @@ const RPG95 = (() => {
         if (o >= 0) out.set(e.id, new Uint8Array(buf, o, size));
       }
     } catch (e) { /* exe illisible : rien */ }
-    return out;
-  }
-
-  // Images bitmap intégrées à un exe Windows (ressources RT_BITMAP) : renvoie une Map n° → Blob .bmp.
-  // Les écrans de démarrage du jeu sont les bitmaps 1 et 2 de game.exe (0x434A5C) : on les lit dans l'exe du joueur.
-  function exeBitmaps(buf) {
-    const out = new Map();
-    for (const [id, dib] of exeResources(buf, 2)) {
-      const v = new DataView(dib.buffer, dib.byteOffset, dib.byteLength);
-      const hs = v.getUint32(0, true), bpp = v.getUint16(14, true), comp = v.getUint32(16, true);
-      const nPal = v.getUint32(32, true) || (bpp <= 8 ? 1 << bpp : 0);
-      const h = new DataView(new ArrayBuffer(14));                          // en-tête de fichier BMP ajouté
-      h.setUint16(0, 0x4D42, true); h.setUint32(2, 14 + dib.length, true); h.setUint32(10, 14 + hs + 4 * nPal + (comp === 3 ? 12 : 0), true);
-      out.set(id, new Blob([h.buffer, dib], { type: 'image/bmp' }));
-    }
     return out;
   }
 
@@ -285,5 +270,5 @@ const RPG95 = (() => {
     return dec.decode(new Uint8Array(buf)).split('\n').slice(0, 150).map(l => l.replace(/\r$/, ''));
   }
 
-  return { dec, readerOf, cstr, parseRPG, parseEvent, loadImage, keyTransparent, gameFolder, exeBitmaps, exeCursors, filesFromDrop, parseTable, parseStrings, parseMonsters, parseParties, parseMonsterPics };
+  return { dec, readerOf, cstr, parseRPG, parseEvent, loadImage, keyTransparent, gameFolder, exeCursors, filesFromDrop, parseTable, parseStrings, parseMonsters, parseParties, parseMonsterPics };
 })();

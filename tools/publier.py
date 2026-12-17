@@ -108,9 +108,9 @@ def main():
     if a.logo and os.path.exists(a.logo):
         logo = 'logo' + os.path.splitext(a.logo)[1].lower()
         copie(a.logo, os.path.join(sortie, logo))
-    # Curseurs de souris tirés de l'exe (qui, lui, n'est pas publié). Les écrans de démarrage ASCII et RPG Maker
-    # ne sont pas publiés : au lancement, seul le logo est montré (choix de l'utilisateur).
-    demarrage, curseurs = [], {}
+    # Curseurs de souris tirés de l'exe (qui, lui, n'est pas publié). Les écrans de démarrage de l'exe (logos
+    # d'ASCII et de RPG Maker) ne sont repris nulle part : au lancement, seul le logo est montré.
+    curseurs = {}
     for f in fichiers:
         if f.lower().endswith('.exe'):
             try:
@@ -146,12 +146,11 @@ def main():
         'banque': 'sons/banque.sf2' if os.path.exists(sf2) else None,
         'jeu': 'jeu/',
         'logo': {'image': logo, 'duree': 1} if logo else None,
-        'demarrage': demarrage,
         'curseursJeu': True,
         'curseurs': curseurs,
     }
     params = dict(defaut, **(params or {}))
-    params['demarrage'] = demarrage            # suit toujours ce qui a été extrait
+    params.pop('demarrage', None)
     params['curseurs'] = curseurs
     if not logo:
         params['logo'] = None

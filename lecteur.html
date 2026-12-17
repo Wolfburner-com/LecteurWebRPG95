@@ -1471,6 +1471,9 @@ function menuWin(o) { return Object.assign({ sel: 0, page: 0, rows: o.items.leng
 function winHeight(w) { return w.h || w.rows * MROW + 4 + (w.paged ? 34 : 0); }
 // Attend un choix dans la fenêtre : renvoie le n° de la ligne, ou -1 (Échap)
 function pick(w) {
+  if (G.modern && w !== G.modern.main && !w.placed && G.menuOpen) {   // interface moderne : à droite des rubriques
+    w.placed = true; w.x = Math.max(8, Math.min(Math.max(w.x, 206), SCREEN_W - 8 - w.w));
+  }
   if (!G.wins.includes(w)) G.wins.push(w);   // une fenêtre reprise après un sous-menu n'est pas ajoutée une 2e fois
   return new Promise(res => { G.wait = { menu: w, resolve: res }; }).then(v => v);
 }
@@ -1563,19 +1566,24 @@ async function openMenu() {
     } else { console.error(e); log('<b>Erreur dans le menu</b>', String(e && e.stack || e)); }
   }
   finally {                              // quoi qu'il arrive, le menu se referme entièrement
-    G.wins = []; G.charWin = null; G.msg = null;
+    G.wins = []; G.charWin = null; G.msg = null; G.modern = null;
     if (G.wait && G.wait.menu) G.wait = null;
     G.menuOpen = false;
+    if (G.reopenMenu) { G.reopenMenu = false; G.menuReq = true; }   // changement d'interface : menu rouvert
     G.refresh = true;
   }
 }
 async function menuMain() {
-  const chars = partyChars();
+  const chars = partyChars(), mod = modernUI();
   // 0x423709(3) : rubriques 0-4 de STRINGS.DAT, puis « System » ; « Ordre » est masqué s'il n'y a qu'un personnage
   const main = menuWin({ x: 40, y: 110, w: 460, items: [STR(0), STR(1), STR(2), STR(3), STR(4), TX('System', 'Système')] });
   if (chars.length < 2) main.hidden.add(4);
+  const decor = mod ? modernDecor(main) : [];
   for (;;) {
+    G.modern = mod ? { main } : null;
+    if (mod) G.wins.unshift(...decor.filter(d => !G.wins.includes(d)));   // fenêtres d'information, sous les autres
     const k = await pick(main);
+    for (const d of decor) closeWin(d);                                   // un sous-menu les recouvrirait : on les retire
     if (k < 0) break;
     if (k === 0) await menuItems();
     else if (k === 1) await menuMagic();
@@ -1585,6 +1593,47 @@ async function menuMain() {
     else if (k === 5 && await menuSystem()) break;
   }
 }
+// Interface moderne (ajout du lecteur, option du menu Système, gardée dans le navigateur, pas dans les sauvegardes) :
+// même menu et mêmes fenêtres que le jeu (transparentes ou Windows 95), disposés autrement : rubriques en haut à
+// gauche, or en dessous, une fenêtre par personnage à droite (image de chara.bmp, niveau, état, jauges PV / PM), lieu
+// en bas. Les sous-menus s'ouvrent à droite des rubriques.
+function modernUI() { return localStorage.getItem('rpg95-moderne') === '1'; }
+function modernDecor(main) {
+  Object.assign(main, { x: 24, y: 24, w: 170 });
+  const out = [], tr = () => $('transp').checked;
+  out.push(menuWin({ x: 24, y: 168, w: 170, h: 62, items: [], cursor: false, draw: w => {
+    drawText(TX('Gold', 'Or'), w.x + 13, w.y + 10); ui.textAlign = 'right'; drawText(`${G.gold} ${G.rpg.goldUnit}`, w.x + w.w - 13, w.y + 32); ui.textAlign = 'left'; } }));
+  out.push(menuWin({ x: 24, y: 418, w: 592, h: 40, items: [], cursor: false, draw: w => {
+    drawText(G.map ? G.map.name : '', w.x + 13, w.y + 10);
+    ui.font = 'bold 14px Arial, Helvetica, sans-serif'; ui.textAlign = 'right';
+    drawText(TX('Enter: select · Esc: close', 'Entrée : choisir · Échap : fermer'), w.x + w.w - 13, w.y + 12);
+    ui.textAlign = 'left'; ui.font = FONT; } }));
+  const members = G.party.filter(a => a.charIndex !== undefined), n = Math.max(1, members.length);
+  const gap = 10, h = Math.min(96, Math.floor((384 - (n - 1) * gap) / n));
+  members.forEach((a, i) => out.push(menuWin({ x: 206, y: 24 + i * (h + gap), w: 410, h, items: [], cursor: false, draw: w => {
+    const c = G.chars[a.charIndex], x = w.x, y = w.y, top = y + Math.max(6, (h - 72) / 2);
+    if (G.chara && a.graphic < 0x100) {                     // image de marche, de face
+      const g = a.graphic & 63; ui.imageSmoothingEnabled = false;
+      ui.drawImage(G.chara, (g & 15) * 64, (g >> 4) * 128 + 2 * 32, 32, 32, x + 12, y + (h - 32) / 2, 32, 32);
+    }
+    const st = c.hp <= 0 ? STR(26) : c.state ? STR(21 + Math.log2(c.state & -c.state)) : '';
+    drawText(c.name + (st ? `  [${st.trim()}]` : ''), x + 60, top);
+    ui.textAlign = 'right'; drawText(`${TX('Lv.', 'Niv.')} ${c.level}`, x + w.w - 13, top); ui.textAlign = 'left';
+    ui.font = 'bold 14px Arial, Helvetica, sans-serif';
+    [[TX('HP', 'PV'), c.hp, c.maxHp], [TX('MP', 'PM'), c.mp, c.maxMp]].forEach(([l, v, m], j) => {
+      const ry = top + 26 + j * 22, bx = x + 96, bw = 210;
+      drawText(l, x + 60, ry);
+      if (tr()) { ui.strokeStyle = '#fff'; ui.lineWidth = 1; ui.strokeRect(bx + 0.5, ry + 4.5, bw, 9); ui.fillStyle = '#fff'; }
+      else { ui.fillStyle = '#808080'; ui.fillRect(bx, ry + 4, bw + 1, 1); ui.fillRect(bx, ry + 4, 1, 10);
+        ui.fillStyle = '#fff'; ui.fillRect(bx + 1, ry + 5, bw, 9); ui.fillStyle = '#000080'; }
+      ui.fillRect(bx + 2, ry + 6, Math.round((bw - 3) * Math.max(0, Math.min(1, m ? v / m : 0))), 6);
+      ui.textAlign = 'right'; drawText(`${v}/${m}`, x + w.w - 13, ry); ui.textAlign = 'left';
+    });
+    ui.font = FONT;
+  } })));
+  return out;
+}
+
 // Choix d'un personnage de l'équipe (0x423709(0)) ; Magie ajoute « MP x / y »
 async function pickChar(withMp) {
   const chars = partyChars();
@@ -1872,7 +1921,9 @@ async function menuOrder() {
 
 // System (0x423709(4)) : Save Game, Load Game, Screen Mode, Version, Exit
 async function menuSystem() {
-  const w = menuWin({ x: 80, y: 105, w: 200, items: $('fr').checked ? ['Sauvegarder', 'Charger', "Mode d'écran", 'Version', 'Quitter'] : ['Save Game', 'Load Game', 'Screen Mode', 'Version', 'Exit'] });
+  // dernière ligne, ajout du lecteur : interface moderne du menu (gardée dans le navigateur)
+  const ui2 = modernUI() ? TX('Classic interface', 'Interface classique') : TX('Modern interface', 'Interface moderne');
+  const w = menuWin({ x: 80, y: 105, w: 220, items: ($('fr').checked ? ['Sauvegarder', 'Charger', "Mode d'écran", 'Version', 'Quitter'] : ['Save Game', 'Load Game', 'Screen Mode', 'Version', 'Exit']).concat(ui2) });
   // 0x427565 : « Save Game » grisé si la sauvegarde libre n'est pas permise, ou pendant un trajet imposé au héros
   if (!saveAllowed() || G.hero.routeMode !== 0x1c) w.disabled.add(0);
   const k = await pick(w);
@@ -1885,6 +1936,9 @@ async function menuSystem() {
   else if (k === 3) await flash(TX('Web version V1.0 by Wolfburner\nOriginal translation by Don Miguel. Thanks Don Miguel!',
     'Version web V1.0 par Wolfburner\nTraduction originale par Don Miguel. Merci Don Miguel !'), 2);
   else if (k === 4) { setTimeout(() => openFolder(G.fileList, false), 0); return true; }   // Exit : le lecteur revient à l'écran d'accueil
+  else if (k === 5) {                                     // le menu se rouvre aussitôt dans la nouvelle interface
+    localStorage.setItem('rpg95-moderne', modernUI() ? '0' : '1'); G.reopenMenu = true; return true;
+  }
   return false;
 }
 

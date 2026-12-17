@@ -33,7 +33,7 @@
   body.pub #app { grid-template-columns:1fr; grid-template-rows:1fr; }
   body.pub #view, body.pub #drop { background:#000; }
   /* Mode tactile (smartphone, tablette) : croix directionnelle à gauche, Action et Menu à droite */
-  #tactile, #fsBtn, #touchStart { display:none; }
+  #tactile, #fsBtn, #touchStart, #decaleBtn { display:none; }
   body.tactile { touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; overscroll-behavior:none; }
   body.tactile #tactile { display:block; }
   body.tactile:not(.fs) #fsBtn.ok { display:block; }
@@ -56,6 +56,19 @@
   #fsBtn { position:fixed; top:calc(env(safe-area-inset-top) + 2vmin); right:calc(env(safe-area-inset-right) + 2vmin); z-index:21;
          background:rgba(40,40,40,0.8); color:#fff; border:1px solid #888; border-radius:8px; padding:8px 12px; font:15px system-ui,sans-serif; }
   body.choix #fsBtn { display:none !important; }
+  /* Paysage : bouton « décaler » en haut à droite. Décalé, l'écran du jeu se place entre la croix (à gauche) et une
+     colonne étroite à droite où Menu passe au-dessus d'Action : plus rien ne chevauche le jeu. Le choix est gardé. */
+  @media (orientation: landscape) {
+    body.tactile #decaleBtn { display:block; position:fixed; top:calc(env(safe-area-inset-top) + 2vmin); right:calc(env(safe-area-inset-right) + 2vmin);
+      z-index:22; width:44px; height:44px; padding:0; background:rgba(40,40,40,0.8); color:#fff; border:1px solid #888; border-radius:8px;
+      font:22px system-ui,sans-serif; }
+    body.tactile #fsBtn { right:calc(env(safe-area-inset-right) + 2vmin + 54px); }
+    body.tactile.decale #view { padding-left:calc(env(safe-area-inset-left) + 5vmin + min(40vmin, 220px));
+      padding-right:calc(env(safe-area-inset-right) + 5vmin + min(24vmin, 130px)); box-sizing:border-box; }
+    body.tactile.decale #boutons { width:min(24vmin, 130px); height:min(46vmin, 250px); }
+    body.tactile.decale #btnA { right:0; left:auto; top:auto; bottom:0; width:100%; height:auto; aspect-ratio:1; }
+    body.tactile.decale #btnM { right:12%; left:auto; top:0; bottom:auto; width:76%; height:auto; aspect-ratio:1; }
+  }
   #touchStart { position:fixed; left:0; right:0; bottom:3vh; z-index:30; text-align:center; }
   body.tactile #touchStart.on { display:block; }
   #touchStart button { margin:6px; padding:14px 22px; font:bold 17px system-ui,sans-serif; border-radius:10px; border:2px solid #fff;
@@ -100,6 +113,7 @@
     <div id="boutons"><div class="tbtn" id="btnA">Action</div><div class="tbtn" id="btnM">Menu</div></div>
   </div>
   <button id="fsBtn">⛶ Plein écran</button>
+  <button id="decaleBtn" aria-label="Décaler l'écran du jeu">⇥</button>
   <div id="touchStart"><button id="tsFull">Jouer en plein écran</button><button id="tsWin" class="sec">Jouer sans plein écran</button></div>
   <aside id="side">
     <h2>État</h2>
@@ -2656,7 +2670,9 @@ function renderGame() {
   renderOverlay();
 }
 function fitCanvas() {
-  const v = $('view'), z0 = Math.min(v.clientWidth / SCREEN_W, v.clientHeight / SCREEN_H);
+  const v = $('view'), cs = getComputedStyle(v);           // marges du mode tactile décalé : place de la croix et des boutons
+  const vw = v.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const z0 = Math.min(vw / SCREEN_W, v.clientHeight / SCREEN_H);
   const z = PUB ? Math.max(0.25, z0) : Math.max(1, Math.floor(z0 * 2) / 2);   // publication : toute la fenêtre, au format 4:3
   cv.style.width = SCREEN_W * z + 'px'; cv.style.height = SCREEN_H * z + 'px';
   const k = z * (window.devicePixelRatio || 1), w = Math.round(SCREEN_W * k);   // pixels réels de l'écran
@@ -2904,6 +2920,15 @@ function setupTouch() {
   const fsState = () => { document.body.classList.toggle('fs', !!(document.fullscreenElement || document.webkitFullscreenElement)); fitCanvas(); };
   document.addEventListener('fullscreenchange', fsState); document.addEventListener('webkitfullscreenchange', fsState);
   $('fsBtn').addEventListener('click', enterFullscreen);
+  const decale = on => {                     // bouton en haut à droite (paysage) : jeu décalé ou non
+    document.body.classList.toggle('decale', on);
+    $('decaleBtn').textContent = on ? '⇤' : '⇥';
+    localStorage.setItem('rpg95-decale', on ? '1' : '0');
+    fitCanvas();
+  };
+  decale(localStorage.getItem('rpg95-decale') === '1');
+  $('decaleBtn').addEventListener('click', () => decale(!document.body.classList.contains('decale')));
+  matchMedia('(orientation: landscape)').addEventListener('change', () => setTimeout(fitCanvas, 50));
   $('tsFull').addEventListener('click', () => { enterFullscreen(); keyWait(); });
   $('tsWin').addEventListener('click', () => keyWait());
   // Croix : la direction suit le doigt (on peut glisser d'une flèche à l'autre) ; répétition comme une touche tenue

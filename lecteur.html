@@ -1881,9 +1881,9 @@ async function equipSlotsM(ch) {
 }
 
 function systemHelp(i, off) {
-  return [off ? TX('Saving is only possible at the save points of the game.', 'On ne sauvegarde ici qu\'aux points prévus par le jeu.')
+  return [off ? TX('Saving impossible.', 'Sauvegarde impossible.')
               : TX('Saves the game to a .sav file.', 'Enregistre la partie dans un fichier .sav.'),
-    TX('Resumes a saved game (.sav from this player or from the original game).', 'Reprend une partie sauvegardée (.sav du lecteur ou du jeu original).'),
+    TX('Resumes a saved game (.sav).', 'Reprend une partie sauvegardée (.sav).'),
     TX('Switches between full screen and window.', 'Passe en plein écran ou revient en fenêtre.'),
     smoothOn() ? TX('Now: smooth scrolling. Back to the exact steps of the original.', "Actuel : défilement fluide. Revenir aux pas exacts de l'original.")
                : TX('Now: original scrolling. Draw movements smoothly.', "Actuel : défilement d'origine. Dessiner les déplacements en continu."),

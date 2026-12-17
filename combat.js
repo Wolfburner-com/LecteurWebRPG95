@@ -103,7 +103,7 @@ function drawBattleStatusM(w) {
     t(fitText(c.name, 112), x + 12);
     t(TX('HP', 'PV'), x + 130); gaugeBar(x + 156, ty + 1, 100, c.hp, c.maxHp, '#e02828');
     ui.textAlign = 'right'; t(`${c.hp}/${c.maxHp}`, x + 326); ui.textAlign = 'left';
-    t(TX('MP', 'PM'), x + 336); gaugeBar(x + 362, ty + 1, 70, c.mp, c.maxMp, '#2f6bff');
+    t(TX('MP', 'PM'), x + 336); gaugeBar(x + 362, ty + 1, 62, c.mp, c.maxMp, '#2f6bff');
     ui.textAlign = 'right'; t(`${c.mp}/${c.maxMp}`, x + 486); ui.textAlign = 'left';
     if (c.hp <= 0 || c.state) {                    // état : gris clair ombré (le gris de greyText se perd sur la neige)
       const st = fitText(stateName(c), 92);
@@ -470,7 +470,8 @@ async function chooseCommands(b) {
   const mod = modernUI();                                     // interface moderne : colonne au-dessus de l'équipe, à gauche
   const cmd = menuWin(Object.assign({ items: [STR(5), STR(1), STR(0), STR(6), STR(7)], placed: true },
     mod ? { x: 20, y: 248, w: 160 } : { x: 13, y: 286, w: 504 }));
-  const LIST = mod ? { x: 190, y: 52, w: 280, h: 210 } : { x: 80, y: 170, w: 240, h: 210 };
+  // listes de sorts et d'objets : sous le message du haut (32 à 124) et au-dessus de l'équipe (362) en moderne
+  const LIST = mod ? { x: 190, y: 130, w: 280, h: 210 } : { x: 80, y: 170, w: 240, h: 210 };
   while (i < chars.length) {
     const A = chars[i];
     b.cur = i; cmd.sel = 0;

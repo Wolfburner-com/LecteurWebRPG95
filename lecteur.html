@@ -1464,12 +1464,15 @@ function drawUI() {
   if (G.picture && G.picture.prompt && performance.now() % 1400 < 1000) {   // invitation de l'écran du logo, clignotante
     ui.fillStyle = '#d8ecff'; ui.textAlign = 'center'; ui.fillText(G.picture.prompt, SCREEN_W / 2, SCREEN_H - 36); ui.textAlign = 'left';
   }
-  for (const w of G.wins) drawMenuWin(w);
-  if (G.msg) {
+  const drawMsg = () => {
     const m = G.msg;
     drawWindow(m.x, m.y, m.w, m.h);
     wrapLines(m.text, m.w - 2 * PAD_X).slice(0, 4).forEach((l, i) => drawText(l, m.x + PAD_X, m.y + PAD_Y + i * LINE_H));
-  }
+  };
+  // En combat, le message du haut (« A l'attaque! »…) reste en fond : les listes de sorts, d'objets et de cibles passent devant
+  if (G.msg && G.battle) drawMsg();
+  for (const w of G.wins) drawMenuWin(w);
+  if (G.msg && !G.battle) drawMsg();
   if (G.choice) {
     const ch = G.choice, { x, y, w, h } = choiceRect(), RH = ch.rowH || LINE_H, P = ch.pad === undefined ? 8 : ch.pad;
     drawWindow(x, y, w, h);

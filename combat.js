@@ -71,8 +71,7 @@ function drawBattle() {
 function tintDirect() {
   const mix = G.palMix, cur = mix ? mix.to : G.pal;
   if (!mix && palSame(cur, PAL_ID)) return;
-  rctx.clearRect(0, 0, SCREEN_W, SCREEN_H); rctx.drawImage(buf, 0, 0);   // relu dans le canevas de lecture (voir lecteur.html)
-  const im = rctx.getImageData(0, 0, SCREEN_W, SCREEN_H), d = im.data, cache = new Map();
+  const im = ctx.getImageData(0, 0, SCREEN_W, SCREEN_H), d = im.data, cache = new Map();   // lu dans buf, écrit dans fin (voir lecteur.html)
   for (let i = 0; i < d.length; i += 4) {
     const key = d[i] | (d[i + 1] << 8) | (d[i + 2] << 16);
     let o = cache.get(key);
@@ -83,7 +82,7 @@ function tintDirect() {
     }
     d[i] = o[0]; d[i + 1] = o[1]; d[i + 2] = o[2];
   }
-  ctx.putImageData(im, 0, 0);
+  fctx.putImageData(im, 0, 0); finDone = true;
 }
 // Fenêtre de l'équipe (20, 362, 600 × 100) : en-têtes Name / Hp / Mp / Status soulignés, « * » devant le personnage
 // qui choisit, PV et PM, état en gris. Positions relevées sur la vidéo du jeu original.

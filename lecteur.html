@@ -151,10 +151,14 @@ const buf = document.createElement('canvas'); buf.width = 640; buf.height = 480;
 // Tous les canevas de travail sont en mémoire vive (willReadFrequently) : seul le canevas affiché dépend de la carte
 // graphique. Sur Chrome Android (Pixel 10a), l'image se figeait pendant les effets de palette de l'intro (éclair,
 // puis passage d'une image à une transition) ; un canevas en mémoire vive ne peut pas être « perdu » par le navigateur.
-// La palette relit une copie (rbuf) et réécrit le résultat dans buf.
+// Deux canevas : buf reçoit le dessin du jeu (carte, personnages, combat) et la palette y lit les pixels ; fin reçoit
+// l'image finale (résultat de la palette, images de la commande 26) et c'est lui qu'on affiche. La palette n'écrit
+// jamais dans le canevas qu'elle lit : sur le Pixel 10a (vidéo du 17/12/2026), quand elle écrivait dans buf, l'image
+// teintée d'un éclair était relue puis teintée de nouveau à chaque image, et l'écran restait blanc après l'éclair.
 const ctx = buf.getContext('2d', { willReadFrequently: true });
-const rbuf = document.createElement('canvas'); rbuf.width = 640; rbuf.height = 480;
-const rctx = rbuf.getContext('2d', { willReadFrequently: true });
+const fin = document.createElement('canvas'); fin.width = 640; fin.height = 480;
+const fctx = fin.getContext('2d', { willReadFrequently: true });
+let finDone = false;                 // l'image finale de cette image a déjà été écrite dans fin (palette)
 let ui = dctx;                         // contexte des fenêtres
 let G = null;                        // partie en cours
 let PUB = null;                      // mode publication : paramètres lus dans parametres.json (sinon null)
@@ -1182,13 +1186,13 @@ function busyWait(ms) {
 function newCanvas(w = SCREEN_W, h = SCREEN_H) {   // en mémoire vive, comme buf (le 1er getContext fixe ce choix)
   const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d', { willReadFrequently: true }); return c;
 }
-function screenShot() { const c = newCanvas(); renderGame(); c.getContext('2d').drawImage(buf, 0, 0); return c; }
+function screenShot() { const c = newCanvas(); renderGame(); c.getContext('2d').drawImage(fin, 0, 0); return c; }
 // from : ce qui était à l'écran avant le changement (pris par l'appelant si l'état a déjà changé)
 async function transition(effect, toBlack, from = screenShot()) {
   const to = newCanvas();
   if (!toBlack) {                                                // la nouvelle image (sans fenêtre de message)
     renderGame();
-    to.getContext('2d').drawImage(buf, 0, 0);
+    to.getContext('2d').drawImage(fin, 0, 0);
   } else { const t = to.getContext('2d'); t.fillStyle = '#000'; t.fillRect(0, 0, SCREEN_W, SCREEN_H); }
   const scr = newCanvas(), sx = scr.getContext('2d');
   sx.imageSmoothingEnabled = false; sx.drawImage(from, 0, 0);
@@ -1357,8 +1361,7 @@ function applyPalette() {
     for (let i = 0; i < 256; i++) { const p = base[i], d = (p[0] - r) ** 2 + (p[1] - g) ** 2 + (p[2] - b) ** 2; if (d < bd) { bd = d; bi = i; } }
     return bi;
   };
-  rctx.clearRect(0, 0, SCREEN_W, SCREEN_H); rctx.drawImage(buf, 0, 0);
-  const im = rctx.getImageData(0, 0, SCREEN_W, SCREEN_H), px = new Uint32Array(im.data.buffer);
+  const im = ctx.getImageData(0, 0, SCREEN_W, SCREEN_H), px = new Uint32Array(im.data.buffer);
   let last = -1, out = 0;
   for (let i = 0; i < px.length; i++) {
     const v = px[i];                   // octets R, V, B, A (petit-boutiste)
@@ -1370,7 +1373,7 @@ function applyPalette() {
     out = lut[n];
     px[i] = out;
   }
-  ctx.putImageData(im, 0, 0);
+  fctx.putImageData(im, 0, 0); finDone = true;   // dans l'image finale, jamais dans buf
 }
 function showFrame() { G.trans = null; render(); }
 async function palFade(from, to, n) {  // 0x419FDF : en 256 couleurs, deux fois plus d'étapes, 30 ms chacune
@@ -1447,10 +1450,12 @@ function renderOverlay() {
   applyPalette();
   const p = G.picture;
   if (!p) return;
-  if (p.alpha !== undefined) ctx.globalAlpha = p.alpha;
-  if (p.bg) { ctx.fillStyle = p.bg; ctx.fillRect(0, 0, SCREEN_W, SCREEN_H); }
-  ctx.drawImage(p.img, p.x, p.y, p.w, p.h);
-  ctx.globalAlpha = 1;
+  if (!finDone) { fctx.drawImage(buf, 0, 0); finDone = true; }
+  const c = fctx;                      // l'image se pose sur l'image finale, après la palette
+  if (p.alpha !== undefined) c.globalAlpha = p.alpha;
+  if (p.bg) { c.fillStyle = p.bg; c.fillRect(0, 0, SCREEN_W, SCREEN_H); }
+  c.drawImage(p.img, p.x, p.y, p.w, p.h);
+  c.globalAlpha = 1;
 }
 function drawUI() {
   ctx.font = FONT;                    // mesures du texte en pixels du jeu
@@ -2661,7 +2666,7 @@ function renderFrame() {
   renderGame();
   dctx.setTransform(1, 0, 0, 1, 0, 0);
   dctx.imageSmoothingEnabled = false;
-  dctx.drawImage(buf, 0, 0, cv.width, cv.height);
+  dctx.drawImage(fin, 0, 0, cv.width, cv.height);
   if (G.trans) return;
   const k = cv.width / SCREEN_W;
   dctx.setTransform(k, 0, 0, k, 0, 0);
@@ -2669,7 +2674,12 @@ function renderFrame() {
   drawUI();
   dctx.setTransform(1, 0, 0, 1, 0, 0);
 }
-function renderGame() {
+function renderGame() {              // dessine dans buf, puis laisse l'image finale dans fin
+  finDone = false;
+  drawGame();
+  if (!finDone) fctx.drawImage(buf, 0, 0);
+}
+function drawGame() {
   ctx.imageSmoothingEnabled = false;
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
   if (G.trans) { ctx.drawImage(G.trans.scr, 0, 0); return; }

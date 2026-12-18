@@ -171,18 +171,22 @@ Après l'en-tête (offset 0x88), dans l'ordre ✅ (les 727 fichiers de Wolf se l
 | 5 | téléportation (0x41F179) : carte p1, case p2, p3 |
 | 6 | musique, fichier = texte p1, réglages p2, p3 (0x4326A2 → 0x42F898), voir « Son » ✅ |
 | 10 | or : tirage ajouté (p3 ≠ 0) ou affecté, borné à 0..100 000 000 ; revoit les pages (0x46DBA4) |
-| 11 | caractéristique d'un membre (p3 >> 1 = membre, 0 = tous) ⬜ |
+| 11 | EXP (0x432A0B) ✅ : tirage entre p1 et p2, ajouté (p3 bit 0) ou affecté, borné à 0..100 000 ; membre = p3 >> 1 (0 = toute l'équipe, sinon le personnage (p3 >> 1) − 1, cherché dans les 8 fiches par 0x43585D, même hors de l'équipe). Le niveau n'est revu qu'à la victoire suivante |
+| 14 | vidéo AVI (0x432754 → 0x435377) ✅ : fichier = texte p1, joué par MCI (fenêtre 0x41A557, placée par 0x41A781) ; rien si le fichier manque. p2 : bit 0 agrandie à l'écran en gardant les proportions, bit 2 écran noir (palette vers le noir avant, retour en fondu après), bits 4-7 position (colonne = n % 3, ligne = n / 3 : bord + 24, centre, autre bord − 24). Musique mise de côté puis reprise ; la touche d'action arrête la vidéo (0x42F547) |
 | 12 | étiquette : y arriver en fin de branche rend -1 |
 | 13 | attente de p1 dixièmes de seconde, la touche abrège (0x428135) |
 | 15 | interrupteur p1 := p2 (s'il change ; revoit les pages) |
-| 16, 17 | PV, PM des membres ⬜ |
+| 16, 17 | PV (0x43289B), PM (0x432971) ✅ : membre et tirage comme pour 11 (sur 16 bits signés), bornés à 0..max ; des PV à 0 effacent les états |
+| 18 | apprendre la magie n° p2 (0x4327F8) ✅ : niveau d'apprentissage := 1 ; p1 = 0 toute l'équipe, sinon le personnage p1 − 1 |
+| 19 | niveau (0x43284C → 0x42D216) ✅ : membre et tirage comme pour 11, borné à 1..100 ; s'il monte, EXP := 10 × (niveau − 1)², sinon EXP inchangée ; caractéristiques lues dans les tables du .RPG ; PV max = 10 × défense + hasard(0-4) et PM max = 10 × (intelligence − 1) + hasard(0-4) si leur caractéristique change ; PV et PM ramenés au max ; ni message ni musique |
+| 22 | état (0x432A8F → 0x42C03C) ✅ : p1 = 0 toute l'équipe, sinon le personnage p1 − 1 ; p2 = 0 guérit tout, 1 poison, 2 paralysie, 3 inconscient (PV 0) ; sans effet sur un inconscient |
 | 20 | objet p3 >> 1 : tirage entre p1 et p2 (u16) ajouté (p3 bit 0) ou affecté, borné à 0..0x46A26C ; revoit les pages |
 | 21 | bruitage, fichier = texte p1, réglages p2, p3 (0x430C07), voir « Son » ✅ |
 | 32 | musique système de la carte en cours (en-tête +0x4A, 0x43273C → 0x4209F7) ✅ |
 | 49 | musique système n° (p3 >> 8) & 0xFF := texte p1, réglages p2, p3 (0x4326BD) ✅ |
 | 26 | image (0x430EC0), fichier = texte p1. p2 : bit 0 ramenée à l'écran (forcé si plus grande que 640 × 480), bit 1 garde les proportions et transparence, bit 2 écran noir dessous, bits 4-7 position (colonne = n % 3, ligne = n / 3 : bord + 20, centre, autre bord − 20 ; 0x430DA3, hauteur 0x430E28 ❓), bits 16+ effet ⬜ |
 | 23 | équipe (0x425B21) : p1 = personnages (un bit chacun), p2 = 0 ajouter, 1 retirer, 2 remplacer ; ordre gardé, nouveaux à la suite par n° ; équipe vide refusée ; tous replacés sur le chef ✅ |
-| 24 | soins (0x432AE9) : PV et PM + (100 − 25 × p2) % du maximum, bornés ; p1 = 0 toute l'équipe, sinon le personnage p1 − 1 s'il en fait partie (0x43585D) ; états inchangés ✅ |
+| 24 | soins (0x432AE9) : PV et PM + (100 − 25 × p2) % du maximum, bornés ; p1 = 0 toute l'équipe, sinon le personnage p1 − 1, même hors de l'équipe (0x43585D) ; états inchangés ✅ |
 | 27 | auberge (0x431583), voir « Auberge et magasin » ✅ |
 | 28 | magasin (0x4318F5), voir « Auberge et magasin » ✅ |
 | 29 | effet d'écran n° p1, couleur p2 (0x4320CB), voir « Effets d'écran » |
@@ -202,7 +206,10 @@ Après l'en-tête (offset 0x88), dans l'ordre ✅ (les 727 fichiers de Wolf se l
 | 53 | classe de passage de l'équipe := p1 |
 | 34 | zone de la magie de fuite := p1 (jeu + 0x3F0, 0x43249D) ✅ |
 | 45 | champs magiques (jeu + 0x326, 100 × u16, 0x4322AA) ✅ : p2 = 0 → la zone p1 est retirée, les suivantes remontent ; sinon, si la carte p1 est une zone et n'y est pas, elle est ajoutée à la fin. Wolf n'utilise ni 34 ni 45. |
-| 14, 18, 19, 22, 23, 24, 54 | ⬜ (cas lus dans `0x4323BA`, rôle à confirmer ; 54 appelle 0x435B9B puis continue dans le cas 34) |
+| 54 | oublie les véhicules de la table, sauf celui où l'on est (0x435B9B) ✅, puis continue dans le cas 34 : zone de la magie de fuite := p1 |
+| 7, 8, 9, 25 | sans effet (0x433005) ✅ |
+
+Fin de script (0x42FF0F, 0x42070D) ✅ : si toute l'équipe est hors de combat (0x43575A), c'est la défaite (EVE99999.DAT).
 
 **Codes `$` des messages** (0x43051B) : `$$` dollar, `$0` nom du chef d'équipe, `$1`…`$8` nom du personnage, `$G` or, `$U` unité de l'or, `$R` retour à la ligne, `$Wnn` attente de nn dixièmes de seconde (0 = touche), `$Sn` et `$N` mots japonais selon la taille de l'équipe ; tout autre code est supprimé.
 

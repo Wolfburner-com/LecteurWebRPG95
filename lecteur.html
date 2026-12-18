@@ -122,7 +122,7 @@
     <h2>Commandes</h2>
     <div class="aide">Flèches, ZQSD ou pavé numérique (8 4 2 6) : marcher, et se déplacer dans les menus.<br>Entrée ou Espace : parler / examiner, faire défiler les messages, valider un choix.<br>Clic dans l'écran : faire défiler les messages ; clic sur une réponse : la choisir.<br>Échap ou clic droit : menu (Objets, Magie, Équipement, Status, Ordre, System), et retour en arrière dans le menu.<br>L'écran d'accueil a aussi une rubrique « Commandes » (sauf sur smartphone).</div>
     <h2>Scripts exécutés</h2>
-    <div class="aide">Chaque script lancé, et les commandes qui ne sont pas encore reprises de l'exe (combats, magasins, musique…).</div>
+    <div class="aide">Chaque script lancé, et les vidéos introuvables ou illisibles.</div>
     <div id="log"></div>
   </aside>
 </div>
@@ -878,6 +878,7 @@ async function execCommand(c, run, next) {
       closeMessage();
       await screenEffect(G.scr === 3 ? 4 : c.p1, [c.p2 & 255, (c.p2 >> 8) & 255, (c.p2 >> 16) & 255, (c.p2 >>> 24) & 255], true);
       return 0;
+    case 7: case 8: case 9: case 25: return 0;                // sans effet dans l'exe (0x433005)
     default: unsupported(c, ''); return 0;
   }
 }
@@ -1093,7 +1094,7 @@ function alightDone() {                // 0x42062B
 }
 
 // Commande 24 (0x432AE9) : PV et PM rendus de (100 − 25 × p2) % du maximum ; p1 = 0 toute l'équipe, sinon le
-// personnage n° p1 − 1 s'il est dans l'équipe (0x43585D). Les états ne changent pas.
+// personnage n° p1 − 1, même hors de l'équipe (0x43585D). Les états ne changent pas.
 function healParty(who, p2) {
   const pct = 100 - 25 * p2;
   for (const ch of scriptChars(who)) {

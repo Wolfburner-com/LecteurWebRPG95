@@ -47,6 +47,7 @@ Langue du projet, des commentaires et de l'interface : **français**.
   - [x] blocage du joueur pendant les scènes (commandes 36 à 39)
   - [x] véhicules (commandes 47, 48) : montée, conduite, descente, téléportation à bord
   - [x] commande 46 : interdire la téléportation magique
+  - [x] commandes absentes de Wolf, lues dans l'exe et testées avec des scripts fabriqués : EXP (11), vidéo (14), PV et PM (16, 17), magie apprise (18), niveau (19), états (22), véhicules oubliés (54) ; les navigateurs ne lisent pas l'AVI : le lecteur joue une copie convertie du même nom (.mp4, .webm)
 - [x] Étape 3 : menus, inventaire, sauvegarde
   - [x] menu Échap : Objets (effets hors combat), Équipement, Status, Ordre, liste des magies, System
   - [x] volume de la musique et des bruitages (ajout du lecteur, ligne Volume du menu Système, gardé dans le navigateur)

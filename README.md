@@ -30,6 +30,8 @@ Testé de bout en bout sur *Wolf*, le jeu de l'auteur :
 - **Menus** : objets, magies, équipement, status, ordre, sauvegarde et chargement.
 - **Combats** : formules reprises de l'exe, magies, objets, fuite, combat automatique, animations,
   victoire et montée de niveau, rencontres aléatoires.
+- **Vidéos** : les navigateurs ne lisent pas l'AVI ; placer dans le dossier du jeu une copie convertie du
+  même nom (`intro.mp4` ou `intro.webm` pour `intro.avi`).
 - **Son** : musiques MIDI (synthé intégré, banque SoundFont 2 ou `gm.dls` de Windows) et bruitages WAV.
 - **Sauvegardes** : quatre emplacements gardés dans le navigateur, « Continuer » à l'accueil, export en fichier
   `.sav` (format propre au lecteur), et lecture des `.sav` du jeu original.

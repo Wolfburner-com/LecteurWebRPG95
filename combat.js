@@ -339,7 +339,8 @@ async function battleMagic(A, id, t, fromItem, zone) {
     if (!z) { await bmsg(STR(64), 0.5); return; }
     b.fled = 2; b.jump = z; return;
   }
-  const eff = tg => { let e = tg.res[id]; if (!tg.isMon && id <= 10) e = Math.min(200, Math.max(0, e - (tg.w4 || 0))); return e; };
+  // 0x428DA0 : la valeur de l'accessoire protège des magies 0 à 10 (fiche +4, remplie en 0x42281C et 0x426A88)
+  const eff = tg => { let e = tg.res[id]; if (!tg.isMon && id <= 10) e = Math.min(200, Math.max(0, e - equipStat(tg, 4))); return e; };
   const amount = tg => { const e = eff(tg); let a = Math.trunc(power * e / 100); if (e > 0) a = jitter(a, Math.max(1, Math.trunc(a / 5))); return a; };
   if (type === 1 || type === 12) {                            // tout le camp visé, chacun avec son efficacité
     for (const tg of sideOf(t)) {

@@ -2658,10 +2658,9 @@ async function newGame() {
 }
 
 // ---------- Sauvegarde ----------
-// Le .sav de l'original (0x424576) est une copie brute de structures du moteur (voir FORMAT.md) : le lecteur écrit
-// son propre format (JSON) avec les mêmes informations, dans un emplacement du navigateur (ajout du lecteur) ou,
-// comme l'original, dans un fichier choisi par une boîte « Enregistrer sous » (File System Access API si le
-// navigateur l'a, sinon un téléchargement).
+// Le lecteur écrit son propre format (JSON), dans un emplacement du navigateur (ajout du lecteur) ou, comme
+// l'original, dans un fichier choisi par une boîte « Enregistrer sous » (File System Access API si le navigateur
+// l'a, sinon un téléchargement). Au choix, ce fichier peut aussi être au format de l'original (writeOriginalSave).
 const SAVE_FORMAT = 'lecteur-web-rpg95';
 function saveData() {
   const h = G.hero;
@@ -2683,15 +2682,24 @@ function vehicleState(e) {             // champs d'un véhicule de la table, pou
     layer: a.layer, speed: a.speed, cls: a.cls, anim: a.anim, vis: a.vis };
 }
 async function saveFile() {
-  const text = JSON.stringify(saveData());
-  const name = `${(G.rpg.title || 'partie').replace(/[\\/:*?"<>|]/g, '_')}.sav`;
+  const m = !!G.modern, x = m ? 206 : 115, y = m ? 24 : 160;
+  const q = menuWin({ x, y, w: 410, h: 40, items: [], cursor: false, draw: w => drawText(TX('Which program will read this file?', 'Pour quel programme ?'), w.x + 12, w.y + 12) });
+  const w = menuWin({ x, y: y + 50, w: 410, items: [TX('This web player', 'Ce lecteur web'), TX('The original game (Windows)', 'Le jeu original (Windows)')], placed: true });
+  G.wins.push(q);
+  const k = await pick(w);
+  closeWin(w); closeWin(q);
+  if (k < 0) return false;
+  let data;
+  try { data = k === 1 ? writeOriginalSave() : JSON.stringify(saveData()); }
+  catch (e) { console.error(e); await notice(TX('This game cannot be saved in this format.', 'Impossible de sauvegarder dans ce format.')); return false; }
+  const name = `${(G.rpg.title || 'partie').replace(/[\\/:*?"<>|]/g, '_')}${k === 1 ? TX(' (original)', ' (jeu original)') : ''}.sav`;
   try {
     if (window.showSaveFilePicker) {
       const h = await showSaveFilePicker({ suggestedName: name, types: [{ description: 'RPG NVS game', accept: { 'application/octet-stream': ['.sav'] } }] });
-      const w = await h.createWritable(); await w.write(text); await w.close();
+      const w = await h.createWritable(); await w.write(data); await w.close();
     } else {
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' })); a.download = name; a.click();
+      a.href = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' })); a.download = name; a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     }
     log(`partie sauvegardée : ${escapeHtml(name)}`);
@@ -2863,7 +2871,7 @@ function originalSave(b) {
   }
   const party = []; p += 4;                         // jeu + 0xB76E : compagnons affichés
   const n = i32();                                  // jeu + 0xB772 : taille de l'équipe
-  for (let k = 0; k < n && k < 4; k++) party.push(b[p + k]);   // jeu + 0xB776 : n° des personnages, un octet chacun
+  for (let k = 0; k < n && k < 8; k++) party.push(b[p + k]);   // jeu + 0xB776 : n° des personnages, un octet chacun
   p += 8;
   const A = p; p += 0x370;                          // [jeu + 0x3036] : 8 acteurs de 0x6E octets, un par personnage
   const actor = id => { const o = A + id * 0x6e, g = k => v.getInt32(o + k, true);
@@ -2908,6 +2916,88 @@ function originalSave(b) {
     chars, inventory, gold, switches, sysTrans, palStore, sysMusic, music: { name: music.file, a: music.a, b: music.b },
     flags: { zones, w3ee, w3f0, mode, f46a260: G.flags.f46a260 }, actors: [],   // 0x46A260 n'est pas dans le fichier : il reste tel quel
   };
+}
+// État du lecteur → sauvegarde du jeu original, dans l'ordre de 0x424576 (l'inverse de originalSave). Les pointeurs
+// sont mis à 0 (le chargement les remplace tous), sauf la table des méthodes des acteurs de l'équipe, que l'exe relit
+// telle quelle et appelle : 0x465050, la même dans game.exe, game_engl_123.exe et Wolfdemo2.exe.
+function ansi(s) {                         // texte en Windows-1252 (« ? » pour un caractère absent)
+  if (!ansi.map) { ansi.map = new Map(); for (let b = 0; b < 256; b++) ansi.map.set(RPG95.dec.decode(new Uint8Array([b])), b); }
+  return Uint8Array.from([...String(s)].map(c => ansi.map.has(c) ? ansi.map.get(c) : 63));
+}
+function writeOriginalSave() {
+  const ids = G.party.map(a => a.charIndex);
+  if (!ids.length || ids.some(i => i === undefined)) throw new Error('équipe vide');
+  const parts = [], put = b => parts.push(b);
+  const block = (n, f) => { const b = new Uint8Array(n); if (f) f(new DataView(b.buffer), b); put(b); };
+  const i32 = x => block(4, v => v.setInt32(0, x, true));
+  const actor = (v, o, a) => {                        // champs +0x04 … +0x69 d'un acteur (0x41C72C) ; o = début de l'objet
+    const w = (k, x) => v.setInt32(o + k, x, true);
+    w(4, a.x); w(8, a.y); w(0xc, a.x); w(0x10, a.y); v.setUint16(o + 0x18, a.eventId, true);
+    w(0x1a, a.faceNext); w(0x1e, a.face); w(0x22, a.move); w(0x26, -1); w(0x2a, a.graphic);
+    w(0x3e, a.layer); w(0x42, a.speed); w(0x4a, a.cls); w(0x4e, a.anim); w(0x52, a.vis); w(0x56, a.cooldown);
+    w(0x62, a.routeMode); w(0x66, a.routeStep);
+  };
+  block(30, (v, b) => b.set(ansi('RPGMakr95')));
+  block(5, (v, b) => b.set(ansi('1.23')));
+  i32(G.map.idx);
+  const vehicles = G.vehicles.filter(e => e.id).slice(0, 10);
+  block(100, v => vehicles.forEach((e, k) => { v.setUint16(k * 10, e.id, true); v.setInt32(k * 10 + 2, e.map, true); }));
+  i32(G.aboard ? 1 : 0);
+  for (const e of vehicles) {                         // 0x41DD6E : l'acteur, puis son événement
+    const a = e.actor, route = a.route && a.route.length ? a.route : null;
+    block(106, v => {
+      actor(v, -4, a);
+      if (route) { v.setInt32(0x56, route.length, true); v.setInt32(0x5a, a.routePos, true); v.setInt32(0x66, 1, true); }   // +0x5A, +0x5E, +0x6A (non nul : le trajet suit)
+    });
+    if (route) put(Uint8Array.from(route));
+    block(4); put(new Uint8Array([a.page])); put(a.data.head);   // +0x72, +0x76, +0x77 … +0xCE
+    for (const pg of a.data.pages) { put(new Uint8Array([pg.route.length])); put(Uint8Array.from(pg.route)); }
+  }
+  block(16, (v, b) => { v.setInt32(0, G.aboard ? 1 : ids.length, true); v.setInt32(4, ids.length, true); b.set(ids, 8); });
+  block(0x370, v => {                                 // 8 acteurs, par n° de personnage ; les absents ont l'état du départ
+    for (let i = 0; i < 8; i++) {
+      const o = i * 0x6e, a = { ...(G.party.find(p => p.charIndex === i) || Object.assign(newActor(), { graphic: G.rpg.characters[i].graphic })) };
+      a.x = G.hero.x; a.y = G.hero.y; a.route = null; a.routeMode = 0x1c; a.routeStep = 1; a.cooldown = 1;
+      if (G.aboard) { a.face = a.faceNext = G.hero.face; if (i === ids[0]) { a.move = 6; a.vis = 0x1a; } }   // 0x421957 : le chef est caché à bord
+      v.setUint32(o, 0x465050, true); actor(v, o, a);
+    }
+  });
+  block(0x1140, (v, b) => {                           // jeu + 0x1080E
+    v.setInt32(0xc, Math.min(ids.length, 4), true);   // jeu + 0x1081A : combattants
+    [...ids, ...G.chars.map(c => c.id).filter(i => !ids.includes(i))].forEach((id, k) => {
+      const c = G.chars[id], o = 0x30 + k * 0xb8, h = (x, n) => v.setInt16(o + x, n, true);
+      h(0, c.level); h(2, c.hp); h(4, equipStat(c, 4)); h(6, c.maxHp); h(0xa, c.mp); h(0xc, c.maxMp); h(0xe, c.def); h(0x10, c.pw); h(0x12, c.speed);
+      h(0x14, c.int); h(0x16, c.luck); h(0x18, c.dfn); h(0x1a, c.atk); v.setInt32(o + 0x1e, c.exp, true); h(0x28, c.state);
+      b.set(ansi(c.name).subarray(0, 20), o + 0x2c); b.set(c.res, o + 0x41); b[o + 0xaf] = id;
+      b.set(c.equip.map(x => x < 0 ? 255 : x), 0x5f4 + id * 5); b.set(c.magic, 0x61c + id * 100);
+    });
+    v.setInt32(0x968, G.gold, true);
+  });
+  block(200, v => { for (let k = 0; k < 100; k++) v.setUint16(k * 2, G.inventory[k] || 0, true); });
+  i32(G.gold);
+  block(128, (v, b) => { for (const k of G.switches) if (k >= 0 && k < 1024) b[k >> 3] |= 1 << (k & 7); });
+  const music = (name, a, b) => {                     // nom sans dossier : l'exe le cherche dans celui du jeu (0x434890)
+    block(12, v => { v.setUint32(4, a, true); v.setUint32(8, b, true); });
+    put(name === null || name === SON.STOP_NAME ? Uint8Array.of(0x89, 0x89, 0x91, 0x74, 0x92, 0xe2, 0x8e, 0x7e) : ansi(name));   // 0x464CC4 : arrêt, en japonais
+    put(new Uint8Array([10]));
+  };
+  for (let k = 0; k < 12; k++) { const m = G.sysMusic[k] || { file: 'No Music', a: 0, b: 0 }; music(m.file, m.a, m.b); }
+  music(SON.music.name, SON.music.a, SON.music.b);
+  for (let k = 0; k < 3; k++) i32(G.sysTrans[k]);
+  put(Uint8Array.from(G.palStore));
+  block(0x400, (v, b) => {                            // palette de l'écran (0x41747F la reprend telle quelle) : chara.bmp teintée
+    for (let k = 0; k < 256; k++) {                   // 0x419BAC : les entrées 0-9 et 246-255 ne sont pas teintées
+      const c = (G.charaPal || [])[k] || [0, 0, 0];
+      b.set(k < 10 || k >= 246 ? c : palColor(G.palStore, ...c), k * 4); b[k * 4 + 3] = 4;
+    }
+  });
+  const f = G.flags;
+  block(0xca, v => { (f.zones || []).slice(0, 100).forEach((z, k) => v.setInt16(k * 2, z, true)); v.setInt16(200, f.w3ee || 0, true); });
+  block(2, v => v.setInt16(0, f.w3f0 || 0, true));
+  i32(f.mode || 0);
+  const out = new Uint8Array(parts.reduce((n, b) => n + b.length, 0)); let p = 0;
+  for (const b of parts) { out.set(b, p); p += b.length; }
+  return out;
 }
 async function applySave(s) {
   closeMessage();

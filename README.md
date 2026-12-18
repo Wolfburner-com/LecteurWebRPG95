@@ -34,7 +34,7 @@ Testé de bout en bout sur *Wolf*, le jeu de l'auteur :
   même nom (`intro.mp4` ou `intro.webm` pour `intro.avi`).
 - **Son** : musiques MIDI (synthé intégré, banque SoundFont 2 ou `gm.dls` de Windows) et bruitages WAV.
 - **Sauvegardes** : quatre emplacements gardés dans le navigateur, « Continuer » à l'accueil, export en fichier
-  `.sav` (format propre au lecteur), et lecture des `.sav` du jeu original.
+  `.sav` (format propre au lecteur ou format du jeu original), et lecture des `.sav` du jeu original.
 
 Ajouts du lecteur, tous optionnels : interface moderne des menus et des combats, défilement fluide,
 traduction française des textes écrits en dur dans l'exe, curseurs dessinés pour le lecteur,

@@ -126,10 +126,11 @@ const RPG95 = (() => {
       strings[k] = dec.decode(u8.subarray(p, e));
       read += e - p + 2; p = e + 1; prev = k;
     }
+    const head = u8.slice(12, 100);              // → acteur +0x77 … +0xCE (0x41DFF0), recopié dans les .sav
     const moveRoutes = [];
     while (p < u8.length) { const n = u8[p]; moveRoutes.push(u8.slice(p + 1, p + 1 + n)); p += 1 + n; }
     const texts = strings.filter(t => t !== undefined && t.length);     // aperçu pour le visualiseur
-    return { pages, strings, texts, moveRoutes, end: p, size: u8.length };
+    return { pages, strings, texts, moveRoutes, head, end: p, size: u8.length };
   }
 
   async function loadImage(file) {

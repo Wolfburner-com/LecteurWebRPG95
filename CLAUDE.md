@@ -56,7 +56,7 @@ Langue du projet, des commentaires et de l'interface : **français**.
   - [x] écran d'accueil Nouveau / Charger, sauvegarde et chargement (format du lecteur) ; les écrans de démarrage de l'exe (logos d'ASCII et de RPG Maker) ne sont volontairement pas repris
   - [x] emplacements de sauvegarde (ajout du lecteur) : quatre parties gardées dans le navigateur (localStorage `rpg95-partie:<fichier .RPG>:<n°>`), avec équipe, niveau, date et or (pas de nom de carte : info technique, choix de l'utilisateur) ; « Continuer » à l'accueil reprend la plus récente ; l'export et l'ouverture d'un fichier .sav restent possibles ; confirmation avant de remplacer une partie ou d'abandonner celle en cours
   - [x] lire les .sav du jeu original (à bord d'un véhicule : d'après l'exe, pas encore vérifié sur un fichier)
-  - [ ] plus tard : écrire aussi les .sav au format de l'exe, pour reprendre dans le jeu original une partie commencée dans le lecteur (demandé le 17/12/2026)
+  - [x] écrire aussi les .sav au format de l'exe (choix « Le jeu original » en enregistrant un fichier), pour reprendre dans le jeu original une partie commencée dans le lecteur ; reste à confirmer dans le jeu original, surtout avec des véhicules
   - [x] magies hors combat (soins, états, réveil) et parchemins
   - [x] téléportation et fuite (champs magiques, commandes 34 et 45), objets de type 9
 - [x] Étape 4 : combats (formules exactes reprises de l'exe)

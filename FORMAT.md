@@ -404,6 +404,14 @@ Fichier .sav de l'original (0x424576) ✅, vérifié sur une sauvegarde de Wolf 
 Le lecteur lit ces fichiers et les convertit dans son propre état (à bord d'un véhicule : lu d'après l'exe, sans fichier pour le vérifier ❓).
 Le lecteur écrit son propre format (JSON « lecteur-web-rpg95 », extension .sav) avec ces informations, dans un fichier ou dans un des quatre emplacements gardés par le navigateur (ajout du lecteur).
 
+**Écriture au format de l'original** (`writeOriginalSave`), au choix au moment d'enregistrer un fichier. Comparée à une sauvegarde de Wolf relue puis réécrite : identique, sauf des valeurs que le chargement refait (positions de l'équipe, 0x41F34D ; compteurs d'animation ; pointeurs) et les noms de musique, écrits sans dossier (l'exe le retire et cherche dans le dossier du jeu, 0x434890 ✅). Pas encore essayée dans le jeu original ; véhicules : d'après l'exe seulement ❓. À savoir :
+- les pointeurs valent 0, car le chargement les remplace tous, sauf l'adresse de la table des méthodes des 8 acteurs de l'équipe (début de chaque objet de 0x6E octets), relue telle quelle : 0x465050 dans game.exe, game_engl_123.exe et Wolfdemo2.exe ✅ ;
+- la palette est reprise telle quelle à l'écran (0x41747F) : c'est celle de chara.bmp avec la teinte appliquée, sauf les entrées 0-9 et 246-255 ; 4e octet = 4 ✅ ;
+- jeu + 0x1081A (bloc 0x1140, +0x0C) : nombre de combattants, 4 au plus (0x425FBA) ✅ ;
+- au chargement, les niveaux d'apprentissage des magies sont remis à ceux du .RPG, sauf une magie apprise par la commande 18 (valeur 1) que le .RPG ne donne jamais au personnage (0x425078) ✅ ;
+- musique arrêtée : nom spécial « 演奏停止 » en Shift-JIS (0x464CC4) ✅ ;
+- les événements de la carte n'y sont pas : l'original les remet à leur état de départ.
+
 ## Combats (étape 4)
 
 **Données** (chargées au lancement, 0x41ECEE et 0x42E560) ✅ :
@@ -418,7 +426,7 @@ Le lecteur écrit son propre format (JSON « lecteur-web-rpg95 », extension .sa
 
 **Préparation** (0x422B13) ✅ : mode auto, EXP, or gagnés remis à 0, objet trouvé = −1 ; attaque, défense et vitesse de chaque personnage sont mises de côté (rendues après la victoire, 0x42CE36 : les sorts de hausse ou de baisse ne durent qu'un combat). Chaque ennemi copie la fiche de son monstre. Attente de 300 ms, puis la fenêtre de message (« A l'attaque! », STRINGS 70), celle de l'équipe et celle des commandes.
 
-**Fiche d'un combattant** (0xB8 octets, mêmes champs pour l'équipe et les ennemis) : +0 niveau, +2 PV, +4 ⬜ (retiré de l'efficacité des magies 0 à 10 sur un personnage, 0x428DA0), +6 PV max, +0xA PM, +0xC PM max, +0xE « Atak » (PV max = 10 × valeur + hasard(5) à la montée de niveau), +0x10 force « Pw », +0x12 vitesse, +0x14 intelligence (PM max = 10 × (valeur − 1) + hasard(5)), +0x16 chance « Lu », +0x18 défense, +0x1A attaque, +0x1C compteur de sommeil, +0x1E EXP (u32), +0x22 or (u32), +0x26 objet laissé (octet bas = n° de l'objet, octet haut = chance en %), +0x28 états (1 poison, 2 paralysie, 4 mutisme, 8 confusion, 0x10 sommeil), +0x2C nom, +0x41 efficacité des 100 magies (%), +0xA5 actions du monstre (10 octets), +0xAF n° du personnage.
+**Fiche d'un combattant** (0xB8 octets, mêmes champs pour l'équipe et les ennemis) : +0 niveau, +2 PV, +4 valeur de l'accessoire porté (0x42281C, 0x426A88), retirée de l'efficacité des magies 0 à 10 sur un personnage (0x428DA0) ✅, +6 PV max, +0xA PM, +0xC PM max, +0xE « Atak » (PV max = 10 × valeur + hasard(5) à la montée de niveau), +0x10 force « Pw », +0x12 vitesse, +0x14 intelligence (PM max = 10 × (valeur − 1) + hasard(5)), +0x16 chance « Lu », +0x18 défense, +0x1A attaque, +0x1C compteur de sommeil, +0x1E EXP (u32), +0x22 or (u32), +0x26 objet laissé (octet bas = n° de l'objet, octet haut = chance en %), +0x28 états (1 poison, 2 paralysie, 4 mutisme, 8 confusion, 0x10 sommeil), +0x2C nom, +0x41 efficacité des 100 magies (%), +0xA5 actions du monstre (10 octets), +0xAF n° du personnage.
 
 **Un tour** (0x42CBBB, lancé quand le dernier personnage a choisi, 0x427747) ✅ :
 1. Ordre (0x4282B5) : chaque combattant vivant reçoit vitesse + hasard(10) (au moins −1000) ; tri décroissant (0x4281EC), les ex æquo gardent l'ordre équipe puis ennemis.

@@ -92,9 +92,6 @@ def main():
         assert html.count(f'<script src="{f}"></script>') == 1
         html = html.replace(f'<script src="{f}"></script>', f'<script src="{f}?v={v}"></script>')
         copie(os.path.join(RACINE, f), sortie)
-    # Serveurs Apache : la page, les scripts et les réglages sont revalidés à chaque visite (sans effet ailleurs)
-    open(os.path.join(sortie, '.htaccess'), 'w', encoding='utf-8', newline='\n').write(
-        '<IfModule mod_headers.c>\n  <FilesMatch "\\.(html|js|json)$">\n    Header set Cache-Control "no-cache"\n  </FilesMatch>\n</IfModule>\n')
 
     # Banque d'instruments et sa licence
     os.makedirs(os.path.join(sortie, 'sons'))
@@ -135,6 +132,7 @@ def main():
         'jeu': 'jeu/',
         'logo': {'image': logo, 'duree': 1} if logo else None,
         'curseursJeu': True,
+        'redirectionHttps': False,      # true : le .htaccess envoie http:// vers https:// (le site doit avoir un certificat)
     }
     params = dict(defaut, **(params or {}))
     params.pop('demarrage', None)
@@ -144,6 +142,16 @@ def main():
     elif params.get('logo'):
         params['logo']['image'] = logo
     json.dump(params, open(params_chemin, 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
+
+    # Serveurs Apache (sans effet ailleurs) : la page, les scripts et les réglages sont revalidés à chaque visite ;
+    # redirection vers https:// si parametres.json la demande
+    htaccess = ''
+    if params['redirectionHttps']:
+        htaccess += ('<IfModule mod_rewrite.c>\n  RewriteEngine On\n  RewriteCond %{SERVER_PORT} =80\n'
+                     '  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]\n</IfModule>\n')
+    htaccess += ('<IfModule mod_headers.c>\n  <FilesMatch "\\.(html|js|json)$">\n    Header set Cache-Control "no-cache"\n'
+                 '  </FilesMatch>\n</IfModule>\n')
+    open(os.path.join(sortie, '.htaccess'), 'w', encoding='utf-8', newline='\n').write(htaccess)
 
     # Application installable : manifeste, icônes et service worker (sans les icônes, le jeu reste une simple page)
     icones = [os.path.join(RACINE, 'ressources', f'icone-{n}.png') for n in (192, 512, 180)]

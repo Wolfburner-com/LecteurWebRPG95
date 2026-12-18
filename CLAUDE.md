@@ -73,7 +73,7 @@ Langue du projet, des commentaires et de l'interface : **français**.
 
 ## Points connus
 - Diagnostic sur un appareil : ajouter `?debug` à l'adresse (`index.html?debug`, ou l'adresse du site suivie de `?debug`) affiche les images par seconde, la durée du dessin, l'état des canevas, l'état du script, la banque d'instruments utilisée (ou la raison de son échec) et les erreurs.
-- Publication : les scripts sont appelés avec leur empreinte (`son.js?v=…`) et un `.htaccess` (Apache) demande de revalider page, scripts et réglages, pour qu'un joueur ne garde pas une ancienne version en cache.
+- Publication : les scripts sont appelés avec leur empreinte (`son.js?v=…`) et un `.htaccess` (Apache) demande de revalider page, scripts et réglages, pour qu'un joueur ne garde pas une ancienne version en cache. `"redirectionHttps": true` dans `parametres.json` y ajoute la redirection de http:// vers https:// (activée pour le site de l'utilisateur ; ne pas modifier le `.htaccess` à la main, il est refait à chaque publication).
 - Palette : elle lit le dessin du jeu dans `buf` et écrit l'image finale dans `fin` (celui qu'on affiche), jamais dans le canevas qu'elle lit. Sur un Pixel 10a (Chrome Android), quand elle réécrivait dans `buf`, l'image d'un éclair était relue et re-teintée à chaque image : l'écran restait blanc. Tous les canevas de travail sont en mémoire vive (`willReadFrequently`).
 - Les noms de fichiers sont insensibles à la casse (`mchip0.bmp` / `MCHIP0`), et certains chemins sont absolus (`C:\RPG95\Wolf\x.mid`) : ne garder que le nom.
 - Le visualiseur dessine la page choisie par l'utilisateur ; le lecteur, la page choisie par les conditions.

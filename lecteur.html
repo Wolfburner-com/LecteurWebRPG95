@@ -56,7 +56,7 @@
   #btnM { left:0; bottom:0; width:40%; height:40%; font-size:min(3.6vmin, 16px); }
   #fsBtn { position:fixed; top:calc(env(safe-area-inset-top) + 2vmin); right:calc(env(safe-area-inset-right) + 2vmin); z-index:21;
          background:rgba(40,40,40,0.8); color:#fff; border:1px solid #888; border-radius:8px; padding:8px 12px; font:15px system-ui,sans-serif; }
-  body.choix #fsBtn { display:none !important; }
+  body.choix #fsBtn, body.choix #tactile, body.choix #decaleBtn { display:none !important; }
   /* Paysage : bouton « décaler » en haut à droite. Décalé, l'écran du jeu se place entre la croix (à gauche) et une
      colonne étroite à droite où Menu passe au-dessus d'Action : plus rien ne chevauche le jeu. Le choix est gardé. */
   @media (orientation: landscape) {
@@ -2437,6 +2437,12 @@ async function logoLayout(url) {
   const img = document.createElement('canvas'); img.width = w; img.height = h;   // réduit une fois, avec lissage
   const c = img.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(src, 0, 0, w, h);
   const [r, g, b] = c.getImageData(0, 0, 1, 1).data;
+  const F = 24;                                // bords fondus vers la couleur du coin : on ne voit pas le carré de l'image
+  for (const [x0, y0, x1, y1] of [[0, 0, F, 0], [w, 0, w - F, 0], [0, 0, 0, F], [0, h, 0, h - F]]) {
+    const d = c.createLinearGradient(x0, y0, x1, y1);
+    d.addColorStop(0, `rgba(${r},${g},${b},1)`); d.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    c.fillStyle = d; c.fillRect(0, 0, w, h);
+  }
   return { img, x: (SCREEN_W - w) >> 1, y: 12, w, h, black: true, bg: `rgb(${r},${g},${b})` };
 }
 function drawPre(now) {

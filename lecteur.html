@@ -702,11 +702,29 @@ async function runScript(data, page, ev, name) {
     }
   } catch (e) { console.error(e); log('<b>Erreur dans le script</b>', String(e && e.stack || e)); }
   closeMessage();
+  // 0x43575A : toute l'équipe inconsciente ou paralysée par le script (commandes 16, 22) → défaite (0x420703)
+  if (run.hurt && !G.over && partyChars().every(ch => ch.hp <= 0 || (ch.state & 2))) G.defeat = true;
   if (!G.over && !G.defeat) await revealMap();      // 0x42FF1D → 0x41F4CD
   // 0x42FEB1 : un événement automatique ne rejoue pas avant un changement de page ; les autres attendent 10 tops
   if (run.ev) run.ev.cooldown = run.ev.data.pages[run.ev.page].trigger === 2 ? -1 : 10;
   G.script = null;
   if (G.defeat) await afterDefeat();   // 0x420703 : défaite pendant le script → EVE99999.DAT
+}
+
+// Personnages visés par une commande : 0 toute l'équipe, sinon le personnage n° who − 1 (0x43585D, qui cherche dans
+// les 8 fiches : il peut être hors de l'équipe)
+function scriptChars(who) { return who === 0 ? partyChars() : G.chars[who - 1] ? [G.chars[who - 1]] : []; }
+// Niveau (0x42D216), de 1 à 100 : EXP du nouveau niveau s'il monte (inchangée s'il baisse), caractéristiques lues
+// dans les tables du .RPG, PV et PM max recalculés si leur caractéristique change ; ni message ni musique
+function setLevel(ch, c) {
+  const L = changeValue(ch.level, c.p1, c.p2, c.p3 & 1, 1, 100), raw = G.rpg.characters[ch.id].raw, old = { ...ch };
+  if (ch.level < L) ch.exp = 10 * (L - 1) * (L - 1);
+  ch.level = L;
+  for (const [f, off] of [['pw', 0x43], ['def', 0xa7], ['int', 0x10b], ['speed', 0x16f], ['luck', 0x1d3]]) ch[f] = raw[off + L];
+  if (ch.int !== old.int) ch.maxMp = 10 * (ch.int - 1) + Math.floor(Math.random() * 5);
+  if (ch.def !== old.def) ch.maxHp = 10 * ch.def + Math.floor(Math.random() * 5);
+  if (ch.pw !== old.pw || ch.def !== old.def) recalc(ch);
+  ch.hp = Math.min(ch.hp, ch.maxHp); ch.mp = Math.min(ch.mp, ch.maxMp);
 }
 
 const randRange = (a, b) => a < b ? a + Math.floor(Math.random() * (b - a + 1)) : a;   // 0x43217C, 0x432205
@@ -827,8 +845,33 @@ async function execCommand(c, run, next) {
       if (c.p1 === 11 || c.p1 === 12) { G.flags.f46a260 = c.p1 - 11; return 0; }
       closeMessage(); await saveGame(); return 0;
     case 53: for (const a of G.party) a.cls = c.p1; return 0;   // classe de passage de l'équipe
-    case 11: unsupported(c, 'caractéristique'); return 0;
-    case 16: case 17: unsupported(c, c.op === 16 ? 'PV' : 'PM'); return 0;
+    case 11:                                                  // EXP (0x432A0B), bornée à 100 000 ; le niveau ne suit qu'à la victoire suivante
+      for (const ch of scriptChars(c.p3 >>> 1)) ch.exp = changeValue(ch.exp, c.p1, c.p2, c.p3 & 1, 0, 100000);
+      return 0;
+    case 14: await cmdMovie(c, run); return 0;                // vidéo (0x432754 → 0x435377)
+    case 16:                                                  // PV (0x43289B) ; à 0, les états s'effacent
+      for (const ch of scriptChars(c.p3 >>> 1)) { ch.hp = changeValue(ch.hp, s16(c.p1), s16(c.p2), c.p3 & 1, 0, ch.maxHp); if (ch.hp <= 0) ch.state = 0; }
+      run.hurt = true; return 0;
+    case 17:                                                  // PM (0x432971)
+      for (const ch of scriptChars(c.p3 >>> 1)) ch.mp = changeValue(ch.mp, s16(c.p1), s16(c.p2), c.p3 & 1, 0, ch.maxMp);
+      return 0;
+    case 18:                                                  // apprendre la magie n° p2 (0x4327F8) : connue dès le niveau 1
+      if (c.p2 >= 0 && c.p2 < 100) for (const ch of scriptChars(c.p1)) ch.magic[c.p2] = 1;
+      return 0;
+    case 19: for (const ch of scriptChars(c.p3 >>> 1)) setLevel(ch, c); return 0;   // niveau (0x43284C → 0x42D216)
+    case 22:                                                  // état (0x432A8F → 0x42C03C), sans effet sur un inconscient
+      for (const ch of scriptChars(c.p1)) {
+        if (ch.hp <= 0) continue;
+        if (c.p2 === 0) ch.state = 0;                         // guérison de tous les états
+        else if (c.p2 === 1 || c.p2 === 2) ch.state |= c.p2;  // poison, paralysie
+        else if (c.p2 === 3) { ch.hp = 0; ch.state = 0; }     // inconscient
+      }
+      run.hurt = true; return 0;
+    case 54: {                                                // véhicules oubliés, sauf celui où l'on est (0x435B9B)
+      const gone = G.vehicles.splice(G.aboard ? 1 : 0).map(v => v.actor);
+      G.actors = G.actors.filter(a => !gone.includes(a));
+      G.flags.w3f0 = c.p1 & 0xffff; return 0;                 // l'exe enchaîne sur la commande 34 (0x43249D), sans doute par oubli
+    }
     case 23: partyChange(c.p1 & 0xff, c.p2); return 0;      // équipe (0x432AD4 → 0x425B21)
     case 24: healParty(c.p1, c.p2); return 0;                 // soins (0x432AE9)
     case 29:                                                  // effet d'écran (0x4320CB)
@@ -1053,8 +1096,7 @@ function alightDone() {                // 0x42062B
 // personnage n° p1 − 1 s'il est dans l'équipe (0x43585D). Les états ne changent pas.
 function healParty(who, p2) {
   const pct = 100 - 25 * p2;
-  const list = who === 0 ? partyChars() : G.party.some(a => a.charIndex === who - 1) ? [G.chars[who - 1]] : [];
-  for (const ch of list) {
+  for (const ch of scriptChars(who)) {
     ch.hp = Math.min(ch.hp + Math.trunc(pct * ch.maxHp / 100), ch.maxHp);
     ch.mp = Math.min(ch.mp + Math.trunc(pct * ch.maxMp / 100), ch.maxMp);
   }
@@ -1261,6 +1303,51 @@ async function cmdPicture(c, run) {
   if (G.scr === -1) G.scr = -2;        // 0x4313BC
   await transition(c.p2 >> 16, false, before);   // 0x4313A1 : l'image apparaît avec l'effet p2 >> 16
   if (fl & 8) await waitTenths(0);     // bit 3 : attendre la touche
+}
+
+// Vidéo (commande 14, 0x435377) : fichier = texte p1, joué par Windows (MCI « avivideo ») ; la touche d'action
+// l'arrête (0x42F547). p2 : bit 0 agrandie à l'écran en gardant les proportions, bit 2 écran noir autour, bits 4-7
+// position (colonne = n % 3, ligne = n / 3 : bord + 24, centre, autre bord − 24 ; 0x41A781). Musique mise de côté.
+// Les navigateurs ne lisent pas l'AVI : ajout du lecteur, une copie convertie du même nom (intro.mp4 ou intro.webm
+// pour intro.avi) dans le dossier du jeu est jouée à sa place.
+async function cmdMovie(c, run) {
+  const name = baseName(run.data.strings[c.p1]), stem = name.replace(/\.[^.]*$/, '');
+  const file = ['.mp4', '.webm', '.m4v'].map(e => G.folder.get(stem + e)).find(f => f) || G.folder.get(name);
+  if (!file) { log(`vidéo introuvable : ${escapeHtml(name)}`); return; }
+  const v = document.createElement('video'), url = URL.createObjectURL(file);
+  v.playsInline = true; v.volume = Math.min(1, $('volume').value / 100 * volGet(1) / 100); v.src = url;
+  const ready = await new Promise(r => { v.onloadeddata = () => r(v.videoWidth > 0); v.onerror = () => r(false); });
+  if (!ready) {
+    URL.revokeObjectURL(url);
+    log(`vidéo illisible par le navigateur : ${escapeHtml(name)} (la convertir en ${escapeHtml(stem)}.mp4)`); return;
+  }
+  closeMessage();
+  SON.save(); SON.stop();
+  const black = !!(c.p2 & 4);
+  if (black && G.scr === 0) await screenEffect(5, [0, 0, 0, 0], false);
+  const back = black ? newCanvas() : screenShot(), scr = newCanvas(), sx = scr.getContext('2d');
+  if (black) { const b = back.getContext('2d'); b.fillStyle = '#000'; b.fillRect(0, 0, SCREEN_W, SCREEN_H); }
+  let w = v.videoWidth, h = v.videoHeight, x, y;
+  if (c.p2 & 1) {
+    if (h < w) { h = Math.trunc(h * 640 / w); w = 640; x = 0; y = Math.trunc((480 - h) / 2); }
+    else { w = Math.trunc(w * 480 / h); h = 480; y = 0; x = Math.trunc((640 - w) / 2); }
+    w = Math.min(w, 639); h = Math.min(h, 479);
+  } else {
+    const n = (c.p2 >> 4) & 15, place = (k, size, all) => k === 0 ? 24 : k === 1 ? Math.trunc((all - size) / 2) : Math.max(0, all - size - 24);
+    x = place(n % 3, w, SCREEN_W); y = place(Math.trunc(n / 3), h, SCREEN_H);
+  }
+  let on = true;
+  const draw = () => { if (!on) return; sx.drawImage(back, 0, 0); sx.drawImage(v, x, y, w, h); requestAnimationFrame(draw); };
+  G.trans = { scr }; draw();
+  const end = waitFor({}), mine = G.wait;
+  v.onended = v.onerror = () => { if (G.wait === mine) endWait(); };
+  v.play().catch(e => { console.error(e); v.onerror(); });
+  await end;
+  on = false; v.onended = v.onerror = null; v.pause(); v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url);
+  if (black) G.pal = [0, 0, 0, 0];                            // 0x43558A, 0x4355AE : la palette revient du noir en fondu
+  G.trans = null;
+  if (black) await screenEffect(5, G.palStore.slice(), false);
+  SON.restore(false);                                         // 0x43563E : la musique reprend
 }
 
 // ---------- Transitions d'écran (0x4177D9, 0x418050) ----------
@@ -2336,9 +2423,9 @@ async function purify(t) {
   await flash(lines.join('\n'), 1);
 }
 // Zone où mène un saut magique (0x43475F) : une zone (type 2) dont la carte mère est une vraie carte assez grande,
-// et pas à bord d'un véhicule (jeu + 0x1DE ; véhicules pas encore repris)
+// et pas à bord d'un véhicule (jeu + 0x1DE)
 function zoneDest(zone) {
-  if (!(zone > 0 && zone <= 500) || G.vehicle) return null;
+  if (!(zone > 0 && zone <= 500) || G.aboard) return null;
   const z = G.rpg.maps.find(m => m.idx === zone && m.type === 2);
   const p = z && G.rpg.maps.find(m => m.idx === z.parent && m.type !== 2);
   return p && p.type <= 1 && p.w > z.zx && p.h > z.zy ? z : null;

@@ -6,12 +6,14 @@ Contenu du dossier produit (à copier tel quel sur un hébergement web ; il ne m
   index.html            copie de lecteur.html avec window.PUBLICATION : seulement l'écran du jeu
   rpg95.js, combat.js, son.js
   parametres.json      réglages hors jeu (gardé s'il existe déjà : on peut le modifier à la main)
+  manifest.json, sw.js, icone-*.png   application installable, jouable hors connexion (ressources/icone-*.png)
   logo.jpg             logo affiché au lancement (ressources/logo.jpg, ou --logo)
   sons/                banque d'instruments (sons/banque.sf2) et sa licence
   jeu/                 fichiers du jeu, sauf l'exe et les sauvegardes, et jeu/liste.json
 """
-import hashlib
 import argparse
+import hashlib
+import html as html_mod
 import json
 import os
 import shutil
@@ -37,6 +39,13 @@ def copie(src, dst):
     shutil.copyfile(src, dst)
     st = os.stat(src)
     os.utime(dst, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+
+def empreinte(*chemins):
+    h = hashlib.md5()
+    for c in chemins:
+        h.update(open(c, 'rb').read())
+    return h.hexdigest()[:8]
 
 
 def main():
@@ -76,12 +85,13 @@ def main():
     html = html.replace('<body>', '<body class="pub">')
     # Scripts appelés avec leur empreinte (son.js?v=1a2b3c4d) : un navigateur qui garde en cache une ancienne
     # version la recharge dès qu'elle change (des joueurs pouvaient garder un ancien son.js après une mise à jour)
+    coquille = ['./', 'parametres.json', 'jeu/liste.json']      # ce que sw.js garde pour jouer hors connexion
     for f in ('rpg95.js', 'combat.js', 'son.js'):
-        v = hashlib.md5(open(os.path.join(RACINE, f), 'rb').read()).hexdigest()[:8]
+        v = empreinte(os.path.join(RACINE, f))
+        coquille.append(f'{f}?v={v}')
         assert html.count(f'<script src="{f}"></script>') == 1
         html = html.replace(f'<script src="{f}"></script>', f'<script src="{f}?v={v}"></script>')
         copie(os.path.join(RACINE, f), sortie)
-    open(os.path.join(sortie, 'index.html'), 'w', encoding='utf-8', newline='\n').write(html)
     # Serveurs Apache : la page, les scripts et les réglages sont revalidés à chaque visite (sans effet ailleurs)
     open(os.path.join(sortie, '.htaccess'), 'w', encoding='utf-8', newline='\n').write(
         '<IfModule mod_headers.c>\n  <FilesMatch "\\.(html|js|json)$">\n    Header set Cache-Control "no-cache"\n  </FilesMatch>\n</IfModule>\n')
@@ -109,7 +119,8 @@ def main():
         if f.lower().endswith(EXCLUS) or f.lower() == 'liste.json':
             continue
         copie(os.path.join(jeu, f), os.path.join(sortie, 'jeu'))
-        liste.append([f, os.path.getsize(os.path.join(jeu, f))])   # taille : pour la barre de chargement
+        # taille : pour la barre de chargement ; empreinte : le navigateur garde le fichier tant qu'elle ne change pas
+        liste.append([f, os.path.getsize(os.path.join(jeu, f)), empreinte(os.path.join(jeu, f))])
         total += liste[-1][1]
     json.dump(liste, open(os.path.join(sortie, 'jeu', 'liste.json'), 'w', encoding='utf-8'), ensure_ascii=False)
 
@@ -133,6 +144,45 @@ def main():
     elif params.get('logo'):
         params['logo']['image'] = logo
     json.dump(params, open(params_chemin, 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
+
+    # Application installable : manifeste, icônes et service worker (sans les icônes, le jeu reste une simple page)
+    icones = [os.path.join(RACINE, 'ressources', f'icone-{n}.png') for n in (192, 512, 180)]
+    if logo:
+        coquille.append(logo)
+    entete = ''
+    if os.path.exists(sf2):
+        entete += f"<script>window.PUB_VERSIONS = {json.dumps({'sons/banque.sf2': empreinte(sf2)})};</script>\n"
+    if all(os.path.exists(i) for i in icones):
+        for i in icones:
+            copie(i, sortie)
+            coquille.append(os.path.basename(i))
+        manifeste = {
+            'name': params['titre'], 'short_name': params['titre'], 'lang': 'fr', 'start_url': './', 'scope': './',
+            'display': 'fullscreen', 'orientation': 'landscape', 'background_color': '#000000', 'theme_color': '#000000',
+            'categories': ['games'],
+            'icons': [{'src': f'icone-{n}.png', 'sizes': f'{n}x{n}', 'type': 'image/png', 'purpose': p}
+                      for n in (192, 512) for p in ('any', 'maskable')],
+        }
+        json.dump(manifeste, open(os.path.join(sortie, 'manifest.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
+        coquille.append('manifest.json')
+        titre = html_mod.escape(params['titre'], quote=True)
+        entete += ('<link rel="manifest" href="manifest.json">\n<link rel="apple-touch-icon" href="icone-180.png">\n'
+                   '<link rel="icon" type="image/png" href="icone-192.png">\n<meta name="theme-color" content="#000000">\n'
+                   '<meta name="mobile-web-app-capable" content="yes">\n<meta name="apple-mobile-web-app-capable" content="yes">\n'
+                   f'<meta name="apple-mobile-web-app-title" content="{titre}">\n')
+    else:
+        print('Attention : ressources/icone-*.png absents, le jeu ne sera pas installable comme une application.')
+    assert html.count('</head>') == 1
+    html = html.replace('</head>', entete + '</head>')
+    if 'manifest.json' in coquille:
+        # empreinte de tout ce que sw.js garde ; la page l'appelle par sw.js?v=empreinte
+        version = hashlib.md5((html + empreinte(*(os.path.join(sortie, c.split('?')[0]) for c in coquille if c != './'),
+                                                os.path.join(RACINE, 'tools', 'sw.js'))).encode('utf-8')).hexdigest()[:8]
+        html = html.replace('</head>', f'<script>window.PUB_SW = "sw.js?v={version}";</script>\n</head>')
+        sw = open(os.path.join(RACINE, 'tools', 'sw.js'), encoding='utf-8').read()
+        sw = sw.replace('/*COQUILLE*/', ', '.join(json.dumps(c) for c in coquille)).replace('/*VERSION*/', version)
+        open(os.path.join(sortie, 'sw.js'), 'w', encoding='utf-8', newline='\n').write(sw)
+    open(os.path.join(sortie, 'index.html'), 'w', encoding='utf-8', newline='\n').write(html)
 
     taille = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(sortie) for f in fs)
     print(f'{len(liste)} fichiers du jeu ({total / 1e6:.1f} Mo) ; dossier complet : {taille / 1e6:.1f} Mo')

@@ -2432,6 +2432,35 @@ async function menuSystem() {
 // Pendant le chargement du jeu (PRE, sans partie G), le logo est déjà là, avec une barre de progression à la place
 // de l'invitation ; logoScreen reprend ensuite le même logo sans nouveau fondu.
 let PRE = null;
+// Application installable (ajout du lecteur, mode publication ; manifeste et sw.js écrits par tools/publier.py).
+// Chrome et Edge préviennent par beforeinstallprompt que le jeu peut être installé ; sur iPhone et iPad, il n'y a que
+// le menu Partager : on explique la marche à suivre. Ailleurs (Firefox sur PC…), la ligne « Installer » est absente.
+const APPLI = matchMedia('(display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui)').matches || navigator.standalone === true;
+const IOS = 'standalone' in navigator && navigator.maxTouchPoints > 0;
+let installer = null;                          // évènement du navigateur, à garder pour ouvrir sa fenêtre d'installation
+const majAccueil = () => { if (G && G.choice && G.choice.refresh) G.choice.refresh(); };
+const gardeDonnees = () => { try { navigator.storage.persist().catch(() => {}); } catch (e) {} };   // sauvegardes à l'abri du nettoyage automatique
+if (window.PUBLICATION) {
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; majAccueil(); });
+  window.addEventListener('appinstalled', () => { installer = null; gardeDonnees(); majAccueil(); });
+  if (APPLI) gardeDonnees();
+}
+const installable = () => !!window.PUBLICATION && !APPLI && !!(installer || IOS);
+async function installGame() {
+  if (installer) {
+    const e = installer; installer = null;     // l'évènement ne sert qu'une fois ; le navigateur en renvoie un après un refus
+    try { await e.prompt(); await e.userChoice; } catch (x) { console.error(x); }
+    return;
+  }
+  const t = TX('To install the game on this device:\n1. Tap the Share button of the browser.\n2. Choose "Add to Home Screen".\n\nThe installed game keeps its own saved games: to bring one along, save it to a .sav file first.',
+    "Pour installer le jeu sur cet appareil :\n1. Touche le bouton Partager du navigateur.\n2. Choisis « Sur l'écran d'accueil ».\n\nLe jeu installé a ses propres sauvegardes : pour y emmener une partie, enregistre-la d'abord dans un fichier .sav.");
+  ctx.font = FONT;
+  const lines = wrapLines(t, 480 - 2 * PAD_X), h = lines.length * LINE_H + 2 * PAD_Y + 4;
+  const w = menuWin({ x: 80, y: (SCREEN_H - h) >> 1, w: 480, h, items: [], cursor: false,
+    draw: w => lines.forEach((l, i) => drawText(l, w.x + PAD_X, w.y + PAD_Y + i * LINE_H)) });
+  await pick(w);
+  closeWin(w);
+}
 async function logoLayout(url) {
   const src = await RPG95.loadImage(await (await fetch(url)).blob());
   const k = Math.min((SCREEN_H - 60) / src.height, SCREEN_W / src.width), w = Math.round(src.width * k), h = Math.round(src.height * k);
@@ -2471,7 +2500,7 @@ async function logoScreen() {
   const fade = async (a, b) => { for (let i = 1; i <= 10; i++) { G.picture.alpha = a + (b - a) * i / 10; await waitFor({ until: performance.now() + 50 }); } };
   if (G.picture.alpha < 1) await fade(G.picture.alpha, 1);
   G.picture.alpha = 1;
-  const choix = TOUCH && FS_OK;                // écran tactile : on propose le plein écran (boutons sous le logo)
+  const choix = TOUCH && FS_OK && !APPLI;                // écran tactile : on propose le plein écran (boutons sous le logo)
   G.picture.prompt = choix ? null : TOUCH ? TX('Tap to play', "Touchez l'écran pour jouer") : TX('Click or press a key to play', 'Cliquez ou appuyez sur une touche pour jouer');
   if (choix) { $('touchStart').classList.add('on'); document.body.classList.add('choix'); }
   await waitFor({});
@@ -2502,11 +2531,13 @@ async function titleScreen() {
   for (;;) {
     // ajout du lecteur : « Continuer » reprend la partie la plus récente des emplacements du navigateur
     const slots = readSlots(), last = lastSlot(slots);
-    const ids = [...(last >= 0 ? ['cont'] : []), 'new', 'load', ...(aide ? ['help'] : [])];
+    const list = () => [...(last >= 0 ? ['cont'] : []), 'new', 'load', ...(aide ? ['help'] : []), ...(installable() ? ['inst'] : [])];
+    let ids = list();
     // libellés de l'exe : « New Game / Load Game » (game.exe anglais), « Nouveau / Charger » (exe de Wolf)
     // libellés recalculés quand l'option « Textes en français » change pendant que l'accueil est affiché
-    const labels = () => ids.map(i => ({ cont: TX('Continue', 'Continuer'), new: TX('New Game', 'Nouveau'), load: TX('Load Game', 'Charger'), help: TX('Controls', 'Commandes') })[i]);
+    const labels = () => ids.map(i => ({ cont: TX('Continue', 'Continuer'), new: TX('New Game', 'Nouveau'), load: TX('Load Game', 'Charger'), help: TX('Controls', 'Commandes'), inst: TX('Install', 'Installer') })[i]);
     G.choice = { items: labels(), relabel: labels, sel: Math.max(0, ids.indexOf(cur)), pos: { y, w: 156 }, center: true, rowH: 21, pad: 1 };   // taille relevée sur une capture
+    G.choice.refresh = () => { const c = ids[G.choice.sel]; ids = list(); G.choice.items = labels(); G.choice.sel = Math.max(0, ids.indexOf(c)); };   // « Installer » apparaît ou disparaît
     const info = last < 0 ? null : menuWin({ x: 160, y: y - 34, w: 320, h: 28, items: [], cursor: false, bare: true, draw: w => {   // sous le curseur « Continuer »
       if (!G.choice || ids[G.choice.sel] !== 'cont') return;
       drawWindow(w.x, w.y, w.w, w.h);
@@ -2519,6 +2550,7 @@ async function titleScreen() {
     if (cur === 'cont') { await applySave(slots[last].s); return; }
     if (cur === 'new') { await newGame(); return; }
     if (cur === 'help') { await helpWindow(); continue; }
+    if (cur === 'inst') { await installGame(); continue; }
     if (await loadGame()) return;          // chargement annulé ou impossible : retour à l'accueil
   }
 }
@@ -3226,7 +3258,7 @@ async function enterFullscreen() {
 }
 function setupTouch() {
   document.body.classList.add('tactile');
-  if (FS_OK) $('fsBtn').classList.add('ok');
+  if (FS_OK && !APPLI) $('fsBtn').classList.add('ok');
   const fsState = () => { document.body.classList.toggle('fs', !!(document.fullscreenElement || document.webkitFullscreenElement)); fitCanvas(); };
   document.addEventListener('fullscreenchange', fsState); document.addEventListener('webkitfullscreenchange', fsState);
   $('fsBtn').addEventListener('click', enterFullscreen);
@@ -3280,6 +3312,17 @@ async function startPublication() {
   document.body.classList.add('pub');
   const msg = t => { $('drop').innerHTML = '<div class="pubmsg">' + escapeHtml(t) + '</div>'; };
   msg('Chargement…');
+  // Adresse en http:// alors que le site existe en https:// : on y passe (installation et jeu hors connexion
+  // l'exigent, et les sauvegardes gardées par le navigateur sont propres à chaque adresse)
+  if (location.protocol === 'http:' && !window.isSecureContext) {
+    const s = location.href.replace(/^http:/, 'https:');
+    try { await fetch(s, { mode: 'no-cors', signal: AbortSignal.timeout(4000) }); location.replace(s); return; } catch (e) {}
+  }
+  // L'adresse du service worker porte son empreinte (sw.js?v=…) : une nouvelle publication est une nouvelle inscription.
+  // La vérification de mise à jour de Chrome (update()) ne suffit pas : tâche de faible priorité, elle peut attendre
+  // indéfiniment pendant que le jeu dessine en continu (observé le 18/12/2026).
+  if (window.PUB_SW && 'serviceWorker' in navigator)
+    navigator.serviceWorker.register(window.PUB_SW, { updateViaCache: 'none' }).catch(e => console.warn('Hors connexion indisponible :', e));
   PUB = Object.assign({ textesFrancais: true, couleurs256: true, topHorloge: 31.25, volume: 80, banque: 'sons/banque.sf2',
     jeu: 'jeu/', logo: null, curseursJeu: true }, await (await fetch(window.PUBLICATION)).json());
   if (PUB.titre) document.title = PUB.titre;
@@ -3294,7 +3337,22 @@ async function startPublication() {
   // par le serveur). Avec un logo, il s'affiche tout de suite avec la barre ; sans logo, un pourcentage en texte.
   const prog = { done: 0, total: 0 };
   const show = () => { if (PRE) { PRE.done = prog.done; PRE.total = prog.total; } else msg(`Chargement… ${prog.total ? Math.floor(prog.done * 100 / prog.total) : 0} %`); };
-  async function get(url, taille) {
+  // Fichiers du jeu et banque d'instruments gardés dans le navigateur, sous leur empreinte (v) : ils ne sont
+  // retéléchargés que s'ils changent, et servent sans connexion. Sans ce stockage (navigation privée…), le site suffit.
+  const cache = await (async () => { try { return await caches.open('rpg95-jeu:' + new URL('./', location.href).pathname); } catch (e) { return null; } })();
+  const voulus = new Set(), ecrits = [];
+  async function get(url, taille, v) {
+    const u = v ? `${url}?v=${v}` : url;
+    if (cache && v) {
+      voulus.add(new URL(u, location.href).href);
+      const c = await cache.match(u).catch(() => null);
+      if (c) { const b = await c.blob(); if (taille === undefined) prog.total += b.size; prog.done += b.size; show(); return b; }
+    }
+    const b = await telecharge(u, taille);
+    if (cache && v) ecrits.push(cache.put(u, new Response(b)).catch(e => console.warn('Non gardé :', url, e)));
+    return b;
+  }
+  async function telecharge(url, taille) {
     const r = await fetch(url);
     if (!r.ok) throw new Error(url + ' : ' + r.status);
     if (taille === undefined) { taille = +r.headers.get('Content-Length') || 0; prog.total += taille; }
@@ -3310,12 +3368,15 @@ async function startPublication() {
   for (const [, t] of liste) prog.total += t || 0;
   // Banque d'instruments : un 2e essai si le téléchargement ou la lecture échoue ; sinon synthé simple, et la raison
   // est gardée pour ?debug (SON.bankError) et la console (des joueurs entendaient le synthé sans savoir pourquoi)
-  const bankTry = () => get(PUB.banque).then(b => SON.useBankFile(new File([b], baseName(PUB.banque)), false));
+  const bankTry = () => get(PUB.banque, undefined, (window.PUB_VERSIONS || {})[PUB.banque]).then(b => SON.useBankFile(new File([b], baseName(PUB.banque)), false));
   const bank = PUB.banque ? bankTry().catch(e => { console.warn('Banque, 1er essai :', e); return bankTry(); })
     .catch(e => { SON.setBank(null); SON.bankError = String(e && e.message || e); console.error('Banque d\'instruments non chargée :', e); })
     : SON.setBank(null);
-  const files = await Promise.all(liste.map(async ([nom, t]) => new File([await get(PUB.jeu + encodeURIComponent(nom), t)], nom)));
+  const files = await Promise.all(liste.map(async ([nom, t, v]) => new File([await get(PUB.jeu + encodeURIComponent(nom), t, v)], nom)));
   await bank;
+  if (cache) Promise.all(ecrits).then(async () => {   // anciennes versions : effacées
+    for (const r of await cache.keys()) if (!voulus.has(r.url)) await cache.delete(r);
+  }).catch(e => console.warn(e));
   await openFolder(files);
 }
 if (window.PUBLICATION) startPublication().catch(e => {

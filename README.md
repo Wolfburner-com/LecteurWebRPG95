@@ -69,6 +69,7 @@ dossier `publication/` à envoyer tel quel chez n'importe quel hébergeur de fic
 
 - `index.html` : le lecteur en mode publication, qui n'affiche que l'écran du jeu ;
 - les fichiers du jeu, sans l'exe ni les sauvegardes ;
+- de quoi installer le jeu comme une application et y jouer hors connexion (site en `https://`) ;
 - `parametres.json` : les réglages hors jeu (couleurs, textes en français, curseurs…) ;
 - `sons/banque.sf2`, si elle est présente.
 

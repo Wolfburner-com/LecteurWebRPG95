@@ -31,7 +31,8 @@ Testé de bout en bout sur *Wolf*, le jeu de l'auteur :
 - **Combats** : formules reprises de l'exe, magies, objets, fuite, combat automatique, animations,
   victoire et montée de niveau, rencontres aléatoires.
 - **Son** : musiques MIDI (synthé intégré, banque SoundFont 2 ou `gm.dls` de Windows) et bruitages WAV.
-- **Sauvegardes** : format propre au lecteur, et lecture des `.sav` du jeu original.
+- **Sauvegardes** : quatre emplacements gardés dans le navigateur, « Continuer » à l'accueil, export en fichier
+  `.sav` (format propre au lecteur), et lecture des `.sav` du jeu original.
 
 Ajouts du lecteur, tous optionnels : interface moderne des menus et des combats, défilement fluide,
 traduction française des textes écrits en dur dans l'exe, curseurs dessinés pour le lecteur,

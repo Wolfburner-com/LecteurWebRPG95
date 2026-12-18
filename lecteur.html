@@ -217,7 +217,7 @@ async function openFolder(list, splash = true) {
   SON.stopMusic(); SON.music = { name: null }; SON.setFolder(k => folder.get(k));
   const sysMusic = rpg.music.map(m => ({ file: baseName(m.file), a: m.a, b: m.b }));
   G = {
-    rpg, folder, chara, sheets: {}, eventData: new Map(), alpha: 1,
+    rpg, rpgName: rpgFile.name.toLowerCase(), folder, chara, sheets: {}, eventData: new Map(), alpha: 1,
     party, hero: party[0], partyMask,
     inventory: rpg.inventory.slice(), gold: rpg.gold, switches: new Set(),
     script: null, wait: null, msg: null, choice: null, picture: null, refresh: false, over: false,
@@ -1772,14 +1772,15 @@ function faceAt(a, x, y) {                    // image de marche, de face (chara
   ui.drawImage(G.chara, (g & 15) * 64, (g >> 4) * 128 + 2 * 32, 32, 32, x, y, 32, 32);
 }
 function rightText(t, x, y) { ui.textAlign = 'right'; drawText(String(t), x, y); ui.textAlign = 'left'; }
+function selFrame(x, y, w, h) {               // fenêtre choisie : cadre selon le style des fenêtres
+  if ($('transp').checked) { ui.fillStyle = 'rgba(255,255,255,0.15)'; ui.fillRect(x + 2, y + 2, w - 4, h - 4); ui.strokeStyle = '#fff'; ui.lineWidth = 2; ui.strokeRect(x - 3, y - 3, w + 6, h + 6); }
+  else { ui.strokeStyle = '#000080'; ui.lineWidth = 3; ui.strokeRect(x + 3.5, y + 3.5, w - 7, h - 7); }
+}
 // Fenêtre d'un personnage : image, nom, état, niveau (ou o.right), jauges PV et PM ; o.sel l'entoure d'un cadre
 function drawCard(a, x, y, ww, h, o = {}) {
-  const c = G.chars[a.charIndex], tr = $('transp').checked, top = y + Math.max(6, (h - 72) / 2);
+  const c = G.chars[a.charIndex], top = y + Math.max(6, (h - 72) / 2);
   drawWindow(x, y, ww, h);
-  if (o.sel) {
-    if (tr) { ui.fillStyle = 'rgba(255,255,255,0.15)'; ui.fillRect(x + 2, y + 2, ww - 4, h - 4); ui.strokeStyle = '#fff'; ui.lineWidth = 2; ui.strokeRect(x - 3, y - 3, ww + 6, h + 6); }
-    else { ui.strokeStyle = '#000080'; ui.lineWidth = 3; ui.strokeRect(x + 3.5, y + 3.5, ww - 7, h - 7); }
-  }
+  if (o.sel) selFrame(x, y, ww, h);
   faceAt(a, x + 12, y + (h - 32) / 2);
   const st = c.hp <= 0 ? STR(26) : c.state ? STR(21 + Math.log2(c.state & -c.state)) : '';
   const rt = o.right ? o.right(c) : `${TX('Lv.', 'Niv.')} ${c.level}`;
@@ -2051,7 +2052,7 @@ async function menuVolume() {
 }
 function systemHelp(i, off) {
   return [off ? TX('Cannot save here.', 'Sauvegarde impossible.')
-              : TX('Saves the game to a .sav file.', 'Enregistre la partie dans un fichier .sav.'),
+              : TX('Saves the game in the browser or to a .sav file.', 'Enregistre la partie dans le navigateur ou dans un fichier .sav.'),
     TX('Resumes a saved game (.sav).', 'Reprend une partie sauvegardée (.sav).'),
     TX('Switches between full screen and window.', 'Passe en plein écran ou revient en fenêtre.'),
     TX('Sets the volume of the music and of the sound effects.', 'Règle le volume de la musique et des bruitages.'),
@@ -2497,16 +2498,27 @@ async function titleScreen() {
   }
   // Ajout du lecteur : « Commandes » (aide des touches), seulement avec un clavier et une souris, pas sur smartphone
   const aide = matchMedia('(any-pointer: fine)').matches;
-  for (let sel = 0; ;) {
+  let cur = null;
+  for (;;) {
+    // ajout du lecteur : « Continuer » reprend la partie la plus récente des emplacements du navigateur
+    const slots = readSlots(), last = lastSlot(slots);
+    const ids = [...(last >= 0 ? ['cont'] : []), 'new', 'load', ...(aide ? ['help'] : [])];
     // libellés de l'exe : « New Game / Load Game » (game.exe anglais), « Nouveau / Charger » (exe de Wolf)
     // libellés recalculés quand l'option « Textes en français » change pendant que l'accueil est affiché
-    const labels = () => { const L = [TX('New Game', 'Nouveau'), TX('Load Game', 'Charger')]; return aide ? [...L, TX('Controls', 'Commandes')] : L; };
-    G.choice = { items: labels(), relabel: labels, sel, pos: { y, w: 156 }, center: true, rowH: 21, pad: 1 };   // taille relevée sur une capture
+    const labels = () => ids.map(i => ({ cont: TX('Continue', 'Continuer'), new: TX('New Game', 'Nouveau'), load: TX('Load Game', 'Charger'), help: TX('Controls', 'Commandes') })[i]);
+    G.choice = { items: labels(), relabel: labels, sel: Math.max(0, ids.indexOf(cur)), pos: { y, w: 156 }, center: true, rowH: 21, pad: 1 };   // taille relevée sur une capture
+    const info = last < 0 ? null : menuWin({ x: 160, y: y - 34, w: 320, h: 28, items: [], cursor: false, bare: true, draw: w => {   // sous le curseur « Continuer »
+      if (!G.choice || ids[G.choice.sel] !== 'cont') return;
+      drawWindow(w.x, w.y, w.w, w.h);
+      ui.font = SMALL; ui.textAlign = 'center'; drawText(`${slotLevel(slots[last])} · ${slotDate(slots[last].t)}`, w.x + w.w / 2, w.y + 7); ui.textAlign = 'left'; ui.font = FONT; } });
+    if (info) G.wins.push(info);
     await waitFor({ choice: true });
-    sel = G.choice.sel;
+    cur = ids[G.choice.sel];
     G.choice = null;
-    if (sel === 0) { await newGame(); return; }
-    if (sel === 2) { await helpWindow(); continue; }
+    if (info) closeWin(info);
+    if (cur === 'cont') { await applySave(slots[last].s); return; }
+    if (cur === 'new') { await newGame(); return; }
+    if (cur === 'help') { await helpWindow(); continue; }
     if (await loadGame()) return;          // chargement annulé ou impossible : retour à l'accueil
   }
 }
@@ -2527,8 +2539,9 @@ async function newGame() {
 
 // ---------- Sauvegarde ----------
 // Le .sav de l'original (0x424576) est une copie brute de structures du moteur (voir FORMAT.md) : le lecteur écrit
-// son propre format (JSON) avec les mêmes informations. Comme l'original, on choisit le fichier dans une boîte
-// « Enregistrer sous » (File System Access API si le navigateur l'a, sinon un téléchargement).
+// son propre format (JSON) avec les mêmes informations, dans un emplacement du navigateur (ajout du lecteur) ou,
+// comme l'original, dans un fichier choisi par une boîte « Enregistrer sous » (File System Access API si le
+// navigateur l'a, sinon un téléchargement).
 const SAVE_FORMAT = 'lecteur-web-rpg95';
 function saveData() {
   const h = G.hero;
@@ -2549,7 +2562,7 @@ function vehicleState(e) {             // champs d'un véhicule de la table, pou
   return { id: e.id, map: e.map, page: a.page, x: a.x, y: a.y, face: a.face, graphic: a.graphic, move: a.move,
     layer: a.layer, speed: a.speed, cls: a.cls, anim: a.anim, vis: a.vis };
 }
-async function saveGame() {
+async function saveFile() {
   const text = JSON.stringify(saveData());
   const name = `${(G.rpg.title || 'partie').replace(/[\\/:*?"<>|]/g, '_')}.sav`;
   try {
@@ -2591,20 +2604,113 @@ function fixMojibake(t) {
   for (const ch of t) { const c = ch.charCodeAt(0); if (c < 0x80) out.push(c); else if (rev.has(ch)) out.push(rev.get(ch)); else return t; }
   try { return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(out)); } catch (e) { return t; }
 }
-async function loadGame() {
+async function loadFile() {                // fichier .sav du lecteur ou du jeu original ; null si annulé ou illisible
   const file = await chooseFile();
-  if (!file) return false;
+  if (!file) return null;
+  const bad = async () => { await notice(TX("Can't read this file!!!", 'Impossible de lire ce fichier !!!')); return null; };   // 0x424AE9
   const bytes = new Uint8Array(await file.arrayBuffer());
   let s;
   if (RPG95.cstr(bytes.subarray(0, 30)) === 'RPGMakr95') {   // sauvegarde du jeu original (en-tête de 0x424576)
     try { s = originalSave(bytes); } catch (e) { console.error(e); s = null; }
-    if (!s) { await notice(TX("Can't read this file!!!", 'Impossible de lire ce fichier !!!')); return false; }
-    await applySave(s);
-    return true;
+    return s || bad();
   }
   try { s = JSON.parse(new TextDecoder('utf-8').decode(bytes), (k, v) => typeof v === 'string' ? fixMojibake(v) : v); } catch (e) { s = null; }
-  if (!s || s.format !== SAVE_FORMAT) { await notice(TX("Can't read this file!!!", 'Impossible de lire ce fichier !!!')); return false; }   // 0x424AE9
-  if (s.game !== G.rpg.title) { await notice('Cette sauvegarde est celle d\'un autre jeu.'); return false; }
+  if (!s || s.format !== SAVE_FORMAT) return bad();
+  if (s.game !== G.rpg.title) { await notice(TX('This save belongs to another game.', "Cette sauvegarde est celle d'un autre jeu.")); return null; }
+  return s;
+}
+
+// Emplacements de sauvegarde (ajout du lecteur), gardés dans le navigateur, par jeu (nom du fichier .RPG, car le
+// titre est souvent celui par défaut, « RPG Maker 95 », comme dans Wolf) : { t: date, s: saveData() }
+const SLOTS = 4, SLOT_H = 72, SLOT_STEP = 82;
+const slotKey = i => `rpg95-partie:${G.rpgName}:${i + 1}`;
+function readSlot(i) {
+  try { const o = JSON.parse(localStorage.getItem(slotKey(i))); return o && o.s && o.s.format === SAVE_FORMAT ? o : null; } catch (e) { return null; }
+}
+function readSlots() { return Array.from({ length: SLOTS }, (_, i) => readSlot(i)); }
+function lastSlot(list) { return list.reduce((b, o, i) => o && (b < 0 || o.t > list[b].t) ? i : b, -1); }   // la plus récente, ou -1
+function slotDate(t) {
+  const d = new Date(t), two = n => String(n).padStart(2, '0'), h = `${two(d.getHours())}:${two(d.getMinutes())}`;
+  return TX(`${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, ${h}`,
+    `${two(d.getDate())}/${two(d.getMonth() + 1)}/${d.getFullYear()} à ${h}`);
+}
+const slotParty = o => o.s.party.filter(a => a.charIndex !== undefined);
+function slotLevel(o) { const a = slotParty(o)[0]; return a ? `${TX('Lv.', 'Niv.')} ${o.s.chars[a.charIndex].level}` : ''; }
+function drawSlot(o, i, x, y, w) {          // équipe (noms, niveau du premier, images de marche), date et or
+  if (!o) { greyText(`${i + 1}. ${TX('Empty slot', 'Emplacement libre')}`, x + 12, y + (SLOT_H - 16) / 2); return; }
+  const team = slotParty(o), lv = slotLevel(o);
+  ctx.font = FONT;
+  drawText(fitText(`${i + 1}. ${team.map(a => o.s.chars[a.charIndex].name).join(', ')}`, w - 34 - ctx.measureText(lv).width), x + 12, y + 9);
+  rightText(lv, x + w - 12, y + 9);
+  team.slice(0, 6).forEach((a, k) => faceAt(a, x + 12 + k * 34, y + 33));
+  ui.font = SMALL;
+  rightText(slotDate(o.t), x + w - 12, y + 32); rightText(`${o.s.gold} ${G.rpg.goldUnit}`, x + w - 12, y + 50);
+  ui.font = FONT;
+}
+async function askYesNo(text) {             // question, « Non » choisi au départ
+  const m = !!G.modern, x = m ? 206 : 115, y = m ? 24 : 160;
+  const q = menuWin({ x, y, w: 410, h: 40, items: [], cursor: false, draw: w => drawText(text, w.x + 12, w.y + 12) });
+  const w = menuWin({ x, y: y + 50, w: 410, items: [TX('Yes', 'Oui'), TX('No', 'Non')], sel: 1, placed: true });
+  G.wins.push(q);
+  const k = await pick(w);
+  closeWin(w); closeWin(q);
+  return k === 0;
+}
+// Écran des emplacements : à droite des rubriques dans le menu moderne, seul à l'écran sinon (menu classique, accueil,
+// script de sauvegarde). act(n° de la ligne, emplacements) renvoie undefined pour rester sur l'écran.
+async function slotScreen(saving, act) {
+  const mod = !!G.modern, keep = G.wins;
+  const en = `Enter: ${saving ? 'save' : 'load'} · Esc: back`, fr = `Entrée : ${saving ? 'sauvegarder' : 'charger'} · Échap : retour`;
+  if (!mod) G.wins = [menuWin({ x: 115, y: 418, w: 410, h: 36, items: [], cursor: false, bare: true, draw: w => {
+    if ($('transp').checked) { ui.fillStyle = 'rgba(0, 0, 0, 0.5)'; ui.fillRect(0, 0, SCREEN_W, SCREEN_H); }   // voile : textes lisibles sur une image de titre claire
+    drawWindow(w.x, w.y, w.w, w.h);
+    ui.font = SMALL; ui.textAlign = 'center'; drawText(TX(en, fr), w.x + w.w / 2, w.y + 11); ui.textAlign = 'left'; ui.font = FONT; } })];
+  let slots = readSlots();
+  const w = menuWin({ x: mod ? 206 : 115, y: 24, w: 410, h: SLOTS * SLOT_STEP + 40, bare: true, placed: true, outsideBack: !mod,
+    items: Array(SLOTS + 1).fill(''), sel: Math.max(0, lastSlot(slots)),
+    itemAt: (px, py) => {
+      const i = Math.floor((py - w.y) / SLOT_STEP), dy = (py - w.y) - i * SLOT_STEP;
+      return px < w.x || px >= w.x + w.w || i < 0 || i > SLOTS || dy >= (i < SLOTS ? SLOT_H : 40) || w.hidden.has(i) ? -1 : i;
+    },
+    draw: () => { for (let i = 0; i <= SLOTS; i++) {
+      const y = w.y + i * SLOT_STEP, h = i < SLOTS ? SLOT_H : 40;
+      drawWindow(w.x, y, w.w, h);
+      if (i === w.sel) selFrame(w.x, y, w.w, h);
+      if (i < SLOTS) drawSlot(slots[i], i, w.x, y, w.w);
+      else drawText(saving ? TX('Save to a .sav file…', 'Enregistrer dans un fichier .sav…') : TX('Open a .sav file…', 'Ouvrir un fichier .sav…'), w.x + 12, y + 12);
+    } } });
+  if (!saving) slots.forEach((o, i) => { if (!o) w.hidden.add(i); });   // chargement : les emplacements libres sont sautés
+  try {
+    for (;;) {
+      hint(en, fr);
+      const k = await pick(w);
+      if (k < 0) return null;
+      closeWin(w);                          // une question ou un message s'affiche sans les emplacements derrière
+      const r = await act(k, slots);
+      if (r !== undefined) return r;
+      slots = readSlots();
+    }
+  } finally { closeWin(w); if (!mod) G.wins = keep; }
+}
+async function saveGame() {
+  return !!await slotScreen(true, async (k, slots) => {
+    if (k === SLOTS) return await saveFile() || undefined;
+    if (slots[k] && !await askYesNo(TX('Replace this saved game?', 'Remplacer cette partie ?'))) return undefined;
+    try { localStorage.setItem(slotKey(k), JSON.stringify({ t: Date.now(), s: saveData() })); }
+    catch (e) {                             // navigation privée, stockage refusé ou plein
+      console.error(e); await flash(TX('The browser refused to save.\nUse a .sav file instead.', 'Le navigateur a refusé la sauvegarde.\nUtilise plutôt un fichier .sav.'), 2); return undefined;
+    }
+    await flash(TX('Game saved.', 'Partie sauvegardée.'), 0.5);
+    return true;
+  });
+}
+async function loadGame() {
+  const sure = async () => !G.map || await askYesNo(TX('Abandon the current game?', 'Abandonner la partie en cours ?'));
+  const s = readSlots().some(o => o)
+    ? await slotScreen(false, async (k, slots) => !await sure() ? undefined : k === SLOTS ? await loadFile() || undefined : slots[k].s)
+    : await sure() && await loadFile();     // aucun emplacement rempli : directement la boîte de fichiers
+  if (!s) return false;
+  G.wins = [];
   await applySave(s);
   return true;
 }
@@ -3014,6 +3120,7 @@ cv.addEventListener('click', e => {
     if (w.clickAt && w.clickAt(px, py)) return;                 // clic sur une jauge (volume)
     const i = winItemAt(w, px, py);
     if (i >= 0) { w.sel = i; menuAnswer(i); return; }
+    if (w.outsideBack && (px < w.x || px >= w.x + w.w || py < w.y || py >= w.y + winHeight(w))) { menuAnswer(-1); return; }
     if (w.paged && py >= w.y + winHeight(w) - 30 && py < w.y + winHeight(w)) {
       if (px >= w.x + w.w - 92 && px < w.x + w.w - 52) menuMove(w, 3);
       else if (px >= w.x + w.w - 46 && px < w.x + w.w - 6) menuMove(w, 1);

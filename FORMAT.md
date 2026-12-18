@@ -395,7 +395,7 @@ Fichier .sav de l'original (0x424576) ✅, vérifié sur une sauvegarde de Wolf 
 | 4 | 0x46DC2C | commandes 36 à 39 |
 
 Le lecteur lit ces fichiers et les convertit dans son propre état (à bord d'un véhicule : lu d'après l'exe, sans fichier pour le vérifier ❓).
-Le lecteur écrit son propre format (JSON « lecteur-web-rpg95 », extension .sav) avec ces informations.
+Le lecteur écrit son propre format (JSON « lecteur-web-rpg95 », extension .sav) avec ces informations, dans un fichier ou dans un des quatre emplacements gardés par le navigateur (ajout du lecteur).
 
 ## Combats (étape 4)
 

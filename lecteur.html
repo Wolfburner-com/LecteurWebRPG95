@@ -1645,7 +1645,7 @@ function drawUI() {
   const drawMsg = () => {
     const m = G.msg;
     drawWindow(m.x, m.y, m.w, m.h);
-    wrapLines(m.text, m.w - 2 * PAD_X).slice(0, 4).forEach((l, i) => drawText(l, m.x + PAD_X, m.y + PAD_Y + i * LINE_H));
+    wrapLines(m.text, m.w - 2 * PAD_X).slice(0, m.lines || 4).forEach((l, i) => drawText(l, m.x + PAD_X, m.y + PAD_Y + i * LINE_H));
   };
   // En combat, le message du haut (« A l'attaque! »…) reste en fond : les listes de sorts, d'objets et de cibles passent devant
   if (G.msg && G.battle) drawMsg();
@@ -2501,9 +2501,19 @@ async function menuSystem() {
     localStorage.setItem('rpg95-moderne', modernUI() ? '0' : '1'); G.reopenMenu = true; return true;
   }
   // Version : l'exe montre le titre du projet et la version du format (« RPG Maker 95 1.23 » dans Wolf) ; le
-  // lecteur montre à la place sa version et les crédits (choix de l'utilisateur)
-  else if (k === 6) await flash(TX('Web version V1.1 by Wolfburner\nOriginal translation: Don Miguel and Stifu.\nThanks to them!',
-    'Version web V1.1 par Wolfburner\nTraduction originale : Don Miguel et Stifu.\nMerci à eux !'), 2);
+  // lecteur montre à la place sa version, son site, sa licence, sa page GitHub et les crédits (choix de l'utilisateur),
+  // dans la fenêtre de message agrandie vers le haut à 6 lignes (elle en tient 4) et élargie à 520 (adresse GitHub,
+  // marge pour d'autres polices), toujours centrée ; elle reste jusqu'à un appui sur une touche ou un clic
+  else if (k === 6) {
+    const text = TX('Web version V1.1 by Wolfburner (www.wolfburner.com)\nMIT License\n'
+      + 'GitHub: github.com/Wolfburner-com/LecteurWebRPG95\n\nOriginal translation: Don Miguel and Stifu.\nThanks to them!',
+      'Version web V1.1 par Wolfburner (www.wolfburner.com)\nLicence MIT\n'
+      + 'GitHub : github.com/Wolfburner-com/LecteurWebRPG95\n\nTraduction originale : Don Miguel et Stifu.\nMerci à eux !');
+    const h = MSG.h + 2 * LINE_H, w = 520;
+    G.msg = { x: (SCREEN_W - w) / 2, y: MSG.yBottom + MSG.h - h, w, h, lines: 6, text };
+    await waitFor({ anyKey: true });
+    G.msg = null;
+  }
   else if (k === 7) { setTimeout(() => openFolder(G.fileList, false), 0); return true; }   // Exit : le lecteur revient à l'écran d'accueil
   return false;
 }
@@ -3234,6 +3244,7 @@ window.addEventListener('keydown', e => {
     return;
   }
   if (e.repeat) return;
+  if (G.wait && G.wait.anyKey) { keyWait(); return; }     // crédits (Système → Version) : n'importe quelle touche les ferme
   if (e.code === 'Escape' && G.choice && G.choice.cancel) { G.choice.sel = -1; keyWait(); return; }
   if (e.code === 'Escape') { if (G.map && !G.script && !G.wait && !G.menuOpen) G.menuReq = !G.menuReq; return; }   // 0x42EFB6 : un 2e appui annule
   if (G.choice && e.code in KEYS) { moveChoice(KEYS[e.code]); return; }
@@ -3357,6 +3368,7 @@ cv.addEventListener('contextmenu', e => {   // clic droit : comme Échap (ouvre 
   e.preventDefault();
   if (TOUCH) return;                       // appui long sur écran tactile : le bouton Menu sert à ça
   if (G.wait && G.wait.menu) menuAnswer(-1);
+  else if (G.wait && G.wait.anyKey) keyWait();
   else if (G.map && !G.script && !G.wait && !G.menuOpen) G.menuReq = true;
 });
 $('mapSel').addEventListener('change', e => { G.picture = null; G.scr = 0; loadMap(+e.target.value, G.hero.x, G.hero.y).then(() => cv.focus()); });

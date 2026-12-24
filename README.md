@@ -92,7 +92,16 @@ images fournis par ASCII avec l'éditeur. Les publier relève de la responsabili
 | `visualiseur.html` | visualiseur de cartes et d'événements |
 | `FORMAT.md` | tout ce qui est connu des formats de fichiers et du comportement de l'exe, avec les adresses |
 | `tools/` | outils Python : lecteur de référence, désassembleur, publication, textes, installeur |
+| `tests/`, `tester.bat` | tests de non-régression (voir ci-dessous) |
 | `CLAUDE.md` | consignes de travail et feuille de route |
+
+## Tests
+
+`tester.bat` (ou `py -3.13 tests/lancer.py --jeu "C:\chemin\du\jeu"`) lance les tests de non-régression, sans
+rien installer : Python 3.13 et Edge ou Chrome suffisent. Les outils Python sont testés sur les fichiers du jeu, puis
+le lecteur est piloté dans un navigateur sans fenêtre (accueil, introduction, menus, sauvegardes, combat, version
+publiée avec ses protections). Les fichiers du jeu restent sur le PC : un serveur local les sert à la page de tests.
+Les tests écrits pour Wolf (le jeu de l'auteur) vérifient des valeurs propres à ce jeu.
 
 ## Méthode
 

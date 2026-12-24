@@ -12,10 +12,12 @@ Contenu du dossier produit (à copier tel quel sur un hébergement web ; il ne m
   jeu/                 fichiers du jeu, sauf l'exe et les sauvegardes, et jeu/liste.json
 """
 import argparse
+import base64
 import hashlib
 import html as html_mod
 import json
 import os
+import re
 import shutil
 import stat
 import sys
@@ -46,6 +48,45 @@ def empreinte(*chemins):
     for c in chemins:
         h.update(open(c, 'rb').read())
     return h.hexdigest()[:8]
+
+
+def politique_contenu(html):
+    """Politique de sécurité du contenu (CSP) : seuls les fichiers du site et les scripts écrits dans la page, désignés
+    par leur empreinte, peuvent s'exécuter ; rien n'est chargé d'un autre site. Images en data: (curseurs du lecteur)
+    et blob: (images lues), vidéos en blob:. La page ne peut pas être affichée dans le cadre d'un autre site."""
+    scripts = re.findall(r'<script>(.*?)</script>', html, re.S)
+    assert len(scripts) == html.count('<script') - html.count('<script src='), 'script inattendu dans la page'
+    empreintes = ' '.join("'sha256-" + base64.b64encode(hashlib.sha256(s.encode('utf-8')).digest()).decode() + "'"
+                          for s in scripts)
+    return '; '.join([
+        "default-src 'self'", f"script-src 'self' {empreintes}", "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob:", "media-src 'self' blob:", "object-src 'none'", "base-uri 'none'",
+        "form-action 'none'", "frame-ancestors 'none'"])
+
+
+def htaccess(html, https):
+    """Réglages des serveurs Apache (sans effet ailleurs)."""
+    t = ['# Produit par tools/publier.py : ne pas modifier à la main, il est refait à chaque publication.',
+         '# Pas de liste des fichiers d\'un dossier (jeu/, sons/)',
+         'Options -Indexes',
+         '# Fichiers dont le nom commence par un point (.htaccess, .publication-rpg95) : jamais servis',
+         '<FilesMatch "^\\.">', '  Require all denied', '</FilesMatch>']
+    if https:                       # redirection vers https:// si parametres.json la demande
+        t += ['<IfModule mod_rewrite.c>', '  RewriteEngine On', '  RewriteCond %{SERVER_PORT} =80',
+              '  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]', '</IfModule>']
+    t += ['<IfModule mod_headers.c>',
+          '  # La page, les scripts et les réglages sont revalidés à chaque visite',
+          '  <FilesMatch "\\.(html|js|json)$">', '    Header set Cache-Control "no-cache"', '  </FilesMatch>',
+          '  # Sécurité : type des fichiers respecté, adresse de la page gardée pour le site lui-même,',
+          '  # pas d\'affichage dans le cadre d\'un autre site, politique de sécurité du contenu',
+          '  Header always set X-Content-Type-Options "nosniff"',
+          '  Header always set Referrer-Policy "same-origin"',
+          '  Header always set X-Frame-Options "DENY"',
+          f'  Header always set Content-Security-Policy "{politique_contenu(html)}"']
+    if https:                       # le navigateur n'utilise plus que https:// pendant un an
+        t += ['  Header always set Strict-Transport-Security "max-age=31536000"']
+    t += ['</IfModule>']
+    return '\n'.join(t) + '\n'
 
 
 def main():
@@ -143,16 +184,6 @@ def main():
         params['logo']['image'] = logo
     json.dump(params, open(params_chemin, 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
 
-    # Serveurs Apache (sans effet ailleurs) : la page, les scripts et les réglages sont revalidés à chaque visite ;
-    # redirection vers https:// si parametres.json la demande
-    htaccess = ''
-    if params['redirectionHttps']:
-        htaccess += ('<IfModule mod_rewrite.c>\n  RewriteEngine On\n  RewriteCond %{SERVER_PORT} =80\n'
-                     '  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]\n</IfModule>\n')
-    htaccess += ('<IfModule mod_headers.c>\n  <FilesMatch "\\.(html|js|json)$">\n    Header set Cache-Control "no-cache"\n'
-                 '  </FilesMatch>\n</IfModule>\n')
-    open(os.path.join(sortie, '.htaccess'), 'w', encoding='utf-8', newline='\n').write(htaccess)
-
     # Application installable : manifeste, icônes et service worker (sans les icônes, le jeu reste une simple page)
     icones = [os.path.join(RACINE, 'ressources', f'icone-{n}.png') for n in (192, 512, 180)]
     if logo:
@@ -191,8 +222,10 @@ def main():
         sw = sw.replace('/*COQUILLE*/', ', '.join(json.dumps(c) for c in coquille)).replace('/*VERSION*/', version)
         open(os.path.join(sortie, 'sw.js'), 'w', encoding='utf-8', newline='\n').write(sw)
     open(os.path.join(sortie, 'index.html'), 'w', encoding='utf-8', newline='\n').write(html)
+    # Écrit en dernier : il contient l'empreinte des scripts de la page terminée
+    open(os.path.join(sortie, '.htaccess'), 'w', encoding='utf-8', newline='\n').write(htaccess(html, params['redirectionHttps']))
 
-    taille = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(sortie) for f in fs)
+    taille =sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(sortie) for f in fs)
     print(f'{len(liste)} fichiers du jeu ({total / 1e6:.1f} Mo) ; dossier complet : {taille / 1e6:.1f} Mo')
     print('Publication prête :', sortie)
 
